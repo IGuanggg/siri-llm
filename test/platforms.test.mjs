@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { ARGUMENTS } from "../src/arguments.mjs";
 import { bundleOptions } from "../bundle-options.mjs";
 import { ENTRY_PATH, IMAGE_HOST, OAUTH_HOST, PATTERNS, SIRI_HOST } from "../src/constants.mjs";
-import { renderLoon, renderModule, renderQuanX, renderStash, renderStashStandalone } from "../src/module.mjs";
+import { renderLoon, renderModule, renderQuanX, renderStash } from "../src/module.mjs";
 
 /**
  * 四个工具的配置文件：写法对照用户自己的去广告模块（芒果TV、优酷的 .lpx / .quanx.conf / .stoverride），
@@ -12,7 +12,6 @@ import { renderLoon, renderModule, renderQuanX, renderStash, renderStashStandalo
  */
 const BASE = "https://raw.example.com/me/repo/main/dist";
 const ICON = "https://raw.example.com/me/repo/main/docs/icon.png";
-const REPO_ICON = "https://raw.githubusercontent.com/IGuanggg/siri-llm/main/docs/icon.png";
 const options = { version: "1.2.3", date: "2026-11-05 03:12:00", scriptBase: BASE };
 const files = { Surge: renderModule(options), Loon: renderLoon(options), "Quantumult X": renderQuanX(options), Stash: renderStash(options) };
 const HOSTS = [SIRI_HOST, OAUTH_HOST, IMAGE_HOST];
@@ -276,16 +275,4 @@ test("说明：Loon 提到插件参数和设置面板的入口，Stash 提到覆
 	assert.ok(desc(files.Loon).includes("插件参数") && desc(files.Loon).includes("iOS 设置 > 千问 > 反馈与申诉"));
 	assert.ok(desc(files.Stash).includes("覆写参数") && desc(files.Stash).includes("磁贴") && desc(files.Stash).includes("iOS 设置 > 千问 > 反馈与申诉"));
 	for (const app of ["Loon", "Stash"]) assert.ok(!files[app].includes("Surge"), `${app} 的文件里不该出现 Surge`);
-});
-
-test("Stash 单文件离线覆写：五个脚本全部用 payload 内嵌，不含 ${args.，可直接导入 Stash 无需外链托管", () => {
-	const bundles = Object.fromEntries(Object.keys(bundleOptions.entryPoints).map(name => [`${name}.js`, `"use strict";console.log("${name}");\n`]));
-	const standalone = renderStashStandalone({ version: "1.2.3", date: "2026-11-05 03:12:00", bundles });
-	assert.ok(standalone.includes("arguments-version: 1"));
-	assert.ok(standalone.includes(`icon: '${REPO_ICON}'`));
-	assert.ok(!standalone.includes("    url: SiriLLM."));
-	for (const name of [...HOOKS, "panel"]) {
-		assert.ok(standalone.includes(`  SiriLLM.${name}:\n    interval: 86400\n    payload: |\n      "use strict";console.log("SiriLLM.${name}");`), name);
-	}
-	assert.throws(() => renderStashStandalone({ version: "1", date: "d", bundles: { ...bundles, "SiriLLM.request.js": "x=${args.Provider}" } }), /\$\{args\./);
 });

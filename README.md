@@ -41,17 +41,14 @@ https://raw.githubusercontent.com/IGuanggg/siri-llm/main/Siri.LLM.quanx.conf
 
 ### Stash 覆写
 
-- **远程版（推荐，支持随仓库自动更新脚本）**：
-  https://raw.githubusercontent.com/IGuanggg/siri-llm/main/Siri.LLM.stoverride
-- **单文件离线版（通过 Stash `payload` 内嵌全部五个脚本，无需额外拉取 `.js`）**：
-  https://raw.githubusercontent.com/IGuanggg/siri-llm/main/Siri.LLM.standalone.stoverride
+https://raw.githubusercontent.com/IGuanggg/siri-llm/main/Siri.LLM.stoverride
 
 **快速上手（自动获取模型）**：
 
 - 在 Stash / Surge / Loon 的参数界面里只需填写 `RelayURL`（Base URL）和 `RelayKey`（API Key），`RelayModel` **可留空**，会自动从网站 `/v1/models`（并兼容 `/models`、`/v1/models` 回退）获取可用模型。
 - 点击 Stash 首页的「Siri 大模型」磁贴（或前往 iOS 设置 → 千问 → 反馈与申诉）打开设置面板，切到「模型」页后，填好或改好接口地址与密钥会**自动拉取网站模型列表**，模型行自动切换为下拉选择器（附「搜索」「刷新」「手填」），可直接点选并保存。
 - 如需同时管理多个站点（OpenRouter、硅基流动、本机 Ollama、Azure OpenAI 等），在设置面板「模型」页的服务商下拉框点「+ 添加服务商……」即可按模板新增。
-- 覆写参数表单需要 Stash 5.0 及以上，内嵌 `payload` 需要 Stash 3.2.5 及以上。
+- 覆写参数表单需要 Stash 5.0 及以上。
 
 Surge 和 Stash 的脚本默认一天更新一次，想马上用新版，在工具里手动更新。
 

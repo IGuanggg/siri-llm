@@ -4,7 +4,6 @@ import { ENTRY_PATH, IMAGE_HOST, OAUTH_HOST, PATTERNS, SIRI_HOST } from "./const
 const NAME = "Siri 大模型";
 const AUTHOR = "baby";
 const HOMEPAGE = "https://github.com/IGuanggg/siri-llm";
-const ICON = "https://raw.githubusercontent.com/IGuanggg/siri-llm/main/docs/icon.png";
 const HOSTS = [SIRI_HOST, OAUTH_HOST, IMAGE_HOST];
 /** iOS 设置里「千问 > 反馈与申诉」打开的地址，会直接跳到设置面板（Stash 磁贴点一下就到） */
 const ENTRY_URL = `https://${OAUTH_HOST}${ENTRY_PATH}`;
@@ -159,8 +158,14 @@ function stashArgument({ name, value, options, desc }) {
 /** 脚本的 argument：Stash 把每个 ${args.X|json} 换成参数的 JSON 值，脚本拿到的是一段 JSON 文本 */
 const stashJson = names => yamlText(`{${names.map(name => `"${name}":\${args.${name}|json}`).join(",")}}`);
 
-/** Stash 覆写的公共正文（不含 script-providers，供远程版和内置脚本单文件版共用） */
-function stashBody({ version, date, icon }) {
+/**
+ * 生成 Stash 覆写（.stoverride）的文本。覆写参数（Stash 5.0 起）和网页设置面板各能改一份；首页磁贴显示状态，点一下打开设置面板。
+ * @param {{version:string,date:string,scriptBase?:string}} options date 只取日期；scriptBase 同 renderModule
+ * @returns {string} 覆写文件内容
+ */
+export function renderStash({ version, date, scriptBase = "" }) {
+	const at = scriptUrl(scriptBase);
+	const icon = iconUrl(scriptBase);
 	const names = ARGUMENTS.map(({ name }) => name);
 	const scripts = HOOKS.flatMap(({ name, pattern, body, binary, timeout, logOnly }) => [
 		`    - match: ${yamlText(pattern)}`,
@@ -171,6 +176,7 @@ function stashBody({ version, date, icon }) {
 		`      timeout: ${timeout}`,
 		`      argument: ${stashJson(logOnly ? ["LogLevel"] : names)}`,
 	]);
+	const providers = [...HOOKS.map(({ name }) => name), "panel"].flatMap(name => [`  SiriLLM.${name}:`, `    url: ${at(name)}`, "    interval: 86400"]);
 	return [
 		`name: ${yamlText(NAME)}`,
 		`desc: ${yamlText(`${WHAT}${MODELS}在覆写参数里填好 Base URL 和密钥后可自动获取模型，也可点首页磁贴或前往 iOS 设置 > 千问 > 反馈与申诉 打开设置面板点选模型。`)}`,
@@ -201,34 +207,7 @@ function stashBody({ version, date, icon }) {
 		`    argument: ${stashJson(names)}`,
 		"",
 		"script-providers:",
-	];
-}
-
-/**
- * 生成 Stash 覆写（.stoverride）的文本。覆写参数（Stash 5.0 起）和网页设置面板各能改一份；首页磁贴显示状态，点一下打开设置面板。
- * @param {{version:string,date:string,scriptBase?:string}} options date 只取日期；scriptBase 同 renderModule
- * @returns {string} 覆写文件内容
- */
-export function renderStash({ version, date, scriptBase = "" }) {
-	const at = scriptUrl(scriptBase);
-	const icon = iconUrl(scriptBase);
-	const providers = [...HOOKS.map(({ name }) => name), "panel"].flatMap(name => [`  SiriLLM.${name}:`, `    url: ${at(name)}`, "    interval: 86400"]);
-	return [...stashBody({ version, date, icon }), ...providers, ""].join("\n");
-}
-
-/**
- * 生成 Stash 单文件离线覆写（内置全部五个打包脚本，用 Stash 官方的 payload 字段，直接导入 Stash 即可，不用自己托管 GitHub 脚本）。
- * @param {{version:string,date:string,bundles:Record<string,string>}} options bundles 键名是 SiriLLM.request.js 等文件名，值是打包后的脚本正文
- * @returns {string} 覆写文件内容
- */
-export function renderStashStandalone({ version, date, bundles }) {
-	const providers = [...HOOKS.map(({ name }) => name), "panel"].flatMap(name => {
-		const file = `SiriLLM.${name}.js`;
-		const code = String(bundles?.[file] ?? "").trimEnd();
-		if (!code) throw new Error(`缺少打包脚本：${file}`);
-		if (code.includes("${args.")) throw new Error(`${file} 里不能出现 \${args.，会被 Stash 覆写参数误替换`);
-		const lines = code.split(/\r?\n/).map(line => (line ? `      ${line}` : ""));
-		return [`  SiriLLM.${name}:`, "    interval: 86400", "    payload: |", ...lines];
-	});
-	return [...stashBody({ version, date, icon: ICON }), ...providers, ""].join("\n");
+		...providers,
+		"",
+	].join("\n");
 }
