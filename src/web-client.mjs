@@ -139,20 +139,26 @@ export function client(boot) {
 	/** 一份自定义服务商，整理成和内置服务商差不多的样子（read 决定读草稿 val 还是读已保存的 saved）。OpenAI 兼容和 Responses 格式的能画图 */
 	const customItem = (id, read) => {
 		const format = read(fieldName(id, "Format")) || "openai";
-		return { id: "custom:" + id, cid: id, custom: true, label: read(fieldName(id, "Name")) || "未命名服务商", arg: "Custom_" + id + "_", model: "", format, image: format === "openai" || format === "responses" ? { model: "" } : null };
+		const role = read(fieldName(id, "Role")) === "image" ? "image" : "chat";
+		return { id: "custom:" + id, cid: id, custom: true, role, label: read(fieldName(id, "Name")) || (role === "image" ? "未命名出图网站" : "未命名服务商"), arg: "Custom_" + id + "_", model: "", format, image: format === "openai" || format === "responses" ? { model: "" } : null };
 	};
 	const providers = read => [...view.providers, ...idsOf(read).map(id => customItem(id, read))];
+	const chatProviders = read => [...view.providers, ...idsOf(read).map(id => customItem(id, read)).filter(item => item.role !== "image")];
 	/** Provider 还指着一份已经删掉的自定义服务商 */
 	const missingItem = raw => ({ id: raw, label: "已删除的服务商", arg: "Missing_", model: "", missing: true, image: null });
-	const IMAGE_SEPARATE_ITEM = { id: "separate", separate: true, label: "单独接口", arg: "Image", model: "", format: "openai", image: { model: "" } };
+	const IMAGE_SEPARATE_ITEM = { id: "separate", separate: true, label: "专门出图网站", arg: "Image", model: "", format: "openai", image: { model: "" } };
 	const IMAGE_MODEL_HINT = /dall-e|gpt-image|imagen|nano-banana|gemini-[a-z0-9.-]*-image|stable-diffusion|sdxl|flux|seedream|cogview|recraft|grok-imagine|kolors|midjourney|ideogram|qwen-image/i;
 	const pickProvider = (read, name) => providers(read).find(item => item.id === read(name)) || (read(name).startsWith("custom:") ? missingItem(read(name)) : null);
 	const provider = () => pickProvider(val, "Provider") || view.providers[0];
 	const savedProvider = () => pickProvider(saved, "Provider") || view.providers[0];
+	const imageMode = () => val("ImageProvider");
+	const isFollowingImage = () => imageMode() === "follow";
 	const imageProvider = () => {
-		const id = val("ImageProvider");
+		const id = imageMode();
+		if (!id) return null;
+		if (id === "follow") return provider();
 		if (id === "separate") return IMAGE_SEPARATE_ITEM;
-		return providers(val).find(item => item.id === id) || null;
+		return providers(val).find(item => item.id === id) || (id.startsWith("custom:") ? missingItem(id) : null);
 	};
 	const keyName = item => item.arg + "Key";
 	const modelName = item => item.arg + "Model";
@@ -384,7 +390,8 @@ export function client(boot) {
 		const rows = item.missing ? [] : [staticRow("接口地址", url || "未填写", url ? "" : "bad"), staticRow("密钥", key ? "已填写" + (key.hint ? " " + key.hint : "") : "未填写（免密钥可留空）")];
 		if (config.autoModel) rows.push(staticRow("模型来源", "已自动从网站获取（可在模型页切换）"));
 		rows.push(staticRow("设置页账号名", status.accountName));
-		rows.push(staticRow("绘图", config.image ? (config.image.ok ? config.image.label + SEP + config.image.model : config.image.error) : "未启用", config.image && !config.image.ok ? "bad" : ""));
+		const imageText = config.image ? (config.image.ok ? (config.image.following ? "跟随对话（" + config.image.label + "）" : config.image.label) + SEP + config.image.model : config.image.error) : "不出图";
+		rows.push(staticRow("绘图", imageText, config.image && !config.image.ok ? "bad" : ""));
 		if (status.test) rows.push(staticRow("最近测试", status.test, status.testOk ? "good" : "bad"));
 		return card(
 			{},
@@ -444,6 +451,7 @@ export function client(boot) {
 	// ---------- 模型页 ----------
 
 	const ADD = "__add__";
+	const ADD_IMAGE = "__add_image__";
 	const MODEL_HINT = "";
 
 	const modelTargetItem = target => (target === "image" ? imageProvider() : provider());
@@ -469,7 +477,7 @@ export function client(boot) {
 	const canAutoFetch = (target, reason) => {
 		if (!view) return false;
 		const item = modelTargetItem(target);
-		if (!item || item.missing || item.format === "azure") return false;
+		if (!item || item.missing || item.format === "azure" || (target === "image" && !item.image)) return false;
 		if (!isValidBaseUrl(providerUrl(item))) return false;
 		if (reason === "view") return providerHasKey(item) || ((item.relay || item.separate) && !val(modelTargetField(target)));
 		return true;
@@ -658,10 +666,10 @@ export function client(boot) {
 		if (target === "chat" && imageProvider()?.id === provider().id) flushAutoFetch("image");
 	};
 
-	/** 对话下拉框里要有的选项：内置的和自定义的；当前值指着一份已经删掉的自定义服务商时，补一项「已删除」，免得显示成一串编号 */
+	/** 对话下拉框里要有的选项：默认接口和对话自定义站（专门出图网站不混进来）；当前值指着已删站点时补「已删除」 */
 	const providerOptions = (name, first) => {
 		const raw = val(name);
-		const options = [...first, ...providers(val).map(entry => ({ value: entry.id, label: entry.label }))];
+		const options = [...first, ...chatProviders(val).map(entry => ({ value: entry.id, label: entry.label }))];
 		if (raw.startsWith("custom:") && !options.some(option => option.value === raw)) options.push({ value: raw, label: "（已删除，请重选）" });
 		return options;
 	};
@@ -674,12 +682,14 @@ export function client(boot) {
 			options: [...providerOptions("Provider", []), { value: ADD, label: "+ 添加服务商……" }],
 			after: () => {
 				ui.manualModel.chat = false;
+				if (isFollowingImage()) ui.manualModel.image = false;
 				renderPage();
 				scheduleAutoFetch("chat", 120, "view");
+				if (isFollowingImage()) scheduleAutoFetch("image", 120, "view");
 			},
 			intercept: value => {
 				if (value !== ADD) return false;
-				openTemplates();
+				openTemplates("chat");
 				return true;
 			},
 		});
@@ -717,7 +727,9 @@ export function client(boot) {
 				after: () => {
 					ui.manualModel.chat = false;
 					renderOne("model");
+					renderOne("image");
 					scheduleAutoFetch("chat", 120, "input");
+					if (isFollowingImage()) scheduleAutoFetch("image", 120, "view");
 				},
 			}),
 			modelBox("chat"),
@@ -821,37 +833,76 @@ export function client(boot) {
 			foot("会带上 Siri 对话的系统提示词。"),
 		);
 
+	/** 绘图卡片下拉：不出图 / 跟随对话模型 / 专门出图网站 / 已添加的专门出图网站与其他可出图自定义站 / + 添加专门出图网站…… */
 	const imageOptions = () => {
-		const raw = val("ImageProvider");
-		const list = [
-			{ value: "", label: "不画图" },
-			...providers(val)
-				.filter(entry => entry.image)
-				.map(entry => ({ value: entry.id, label: entry.label })),
+		const raw = imageMode();
+		const custom = idsOf(val)
+			.map(id => customItem(id, val))
+			.filter(entry => entry.image);
+		const dedicated = custom.filter(entry => entry.role === "image");
+		const shared = custom.filter(entry => entry.role !== "image");
+		const options = [
+			{ value: "", label: "不出图" },
+			{ value: "follow", label: "跟随对话模型" },
+			{ value: "separate", label: "专门出图网站" },
+			...dedicated.map(entry => ({ value: entry.id, label: entry.label })),
+			...shared.map(entry => ({ value: entry.id, label: entry.label })),
 		];
-		list.splice(Math.min(2, list.length), 0, { value: "separate", label: "单独接口" });
-		if (raw.startsWith("custom:") && !list.some(option => option.value === raw)) list.push({ value: raw, label: "（已删除，请重选）" });
-		return list;
+		if (raw.startsWith("custom:") && !options.some(option => option.value === raw)) options.push({ value: raw, label: "（已删除，请重选）" });
+		options.push({ value: ADD_IMAGE, label: "+ 添加专门出图网站……" });
+		return options;
 	};
 
 	const imageCard = () => {
+		const mode = imageMode();
 		const item = imageProvider();
 		const chat = provider();
-		const rows = [
-			selectRow({
-				title: "服务商",
-				name: "ImageProvider",
-				options: imageOptions(),
-				after: () => {
-					ui.manualModel.image = false;
-					renderPage();
-					scheduleAutoFetch("image", 120, "view");
-				},
-			}),
-		];
-		if (item) {
-			if (item.id !== chat.id) {
-				const urlField = item.relay ? "RelayURL" : item.separate ? "ImageURL" : fieldName(item.cid, "URL");
+		const picker = selectRow({
+			title: "出图方式",
+			name: "ImageProvider",
+			options: imageOptions(),
+			after: () => {
+				ui.manualModel.image = false;
+				renderPage();
+				scheduleAutoFetch("image", 120, "view");
+			},
+			intercept: value => {
+				if (value !== ADD_IMAGE) return false;
+				openTemplates("image");
+				return true;
+			},
+		});
+		const rows = [picker];
+		if (mode === "follow") {
+			if (chat.missing) {
+				modelSlots.image = null;
+				rows.push(staticRow("当前跟随", "对话服务商已删除，请先重选对话服务商", "bad"));
+			} else if (!chat.image) {
+				modelSlots.image = null;
+				rows.push(staticRow("当前跟随", chat.label + "（该格式不能直接出图，请改选专门出图网站）", "bad"));
+			} else {
+				const followUrl = providerUrl(chat);
+				rows.push(staticRow("当前跟随", chat.label + (followUrl ? SEP + followUrl : "（尚未填写地址）"), followUrl ? "" : "bad"));
+				rows.push(modelBox("image"));
+				rows.push(areaRow({ value: ui.drawText, placeholder: "画什么，不填就画一只小企鹅", rows: 2, oninput: event => (ui.drawText = event.target.value) }));
+				rows.push(actionRow(button({ text: "画一张试试", primary: true, busy: ui.drawBusy, onclick: runDraw })));
+			}
+		} else if (item && item.missing) {
+			modelSlots.image = null;
+			rows.push(staticRow("状态", "这个出图网站已经删除了，请重新选择", "bad"));
+		} else if (item) {
+			if (item.custom && item.role === "image") {
+				const shown = picker.querySelector(".value");
+				const entry = [...picker.querySelector("select").children].find(option => option.value === item.id);
+				const rename = text => {
+					const next = text.trim() || "未命名出图网站";
+					if (shown) shown.textContent = next;
+					if (entry) entry.textContent = next;
+				};
+				rows.push(textRow({ title: "名称", name: fieldName(item.cid, "Name"), placeholder: "给这个出图网站起个名字", onedit: rename }));
+			}
+			if (item.separate || item.id !== chat.id) {
+				const urlField = item.separate ? "ImageURL" : item.relay ? "RelayURL" : fieldName(item.cid, "URL");
 				rows.push(
 					textRow({ title: "接口地址", name: urlField, placeholder: "https://example.com/v1", onedit: onSourceEdit("image"), onblur: onSourceBlur("image") }),
 					secretRow("密钥", item, onSourceEdit("image"), onSourceBlur("image")),
@@ -861,23 +912,30 @@ export function client(boot) {
 			rows.push(modelBox("image"));
 			rows.push(areaRow({ value: ui.drawText, placeholder: "画什么，不填就画一只小企鹅", rows: 2, oninput: event => (ui.drawText = event.target.value) }));
 			rows.push(actionRow(button({ text: "画一张试试", primary: true, busy: ui.drawBusy, onclick: runDraw })));
+			if (item.custom && item.role === "image") {
+				rows.push(actionRow(button({ text: "删除这个出图网站", small: true, danger: true, onclick: () => deleteCustom(item.cid) })));
+			}
+		} else {
+			modelSlots.image = null;
+		}
+		if (mode && item && !item.missing && (mode !== "follow" || item.image)) {
 			if (ui.drawBusy) rows.push(wait("正在等待画图，最多 55 秒。"));
 			else if (ui.drawResult) {
 				const result = ui.drawResult;
 				const meta = [result.ok ? "成功" : "失败", result.ms === undefined ? "" : seconds(result.ms), result.label ? result.label + SEP + result.model : "", result.ok ? result.width + "×" + result.height + SEP + Math.round(result.size / 1024) + " KB" : ""].filter(Boolean).join(SEP);
 				rows.push(resultRow({ ok: result.ok, meta, body: result.ok ? "" : result.error, image: result.ok ? "data:" + result.mime + ";base64," + result.b64 : null }));
 			}
-		} else {
-			modelSlots.image = null;
 		}
-		const modeNote = !item
+		const modeNote = !mode
 			? ""
-			: item.id === chat.id
-				? "和对话共用同一个接口地址与密钥。\n"
-				: item.separate
-					? "使用下方单独配置的接口地址与密钥，与对话独立；只写域名会自动补上 /v1。\n"
-					: "";
-		return group("绘图", rows, item ? modeNote + "对话模型需要支持工具调用，才能自己决定要不要画图。\n图片要小于 9 MB。" : "可与对话共用接口，也可选择「单独接口」填写独立的画图地址与密钥。");
+			: mode === "follow"
+				? "跟随当前「对话模型」的接口地址与密钥，切换对话服务商时会自动同步。\n"
+				: mode === "separate"
+					? "使用下方单独配置的出图网站地址与密钥，与对话模型完全独立；只写域名会自动补上 /v1。\n"
+					: item && item.id === chat.id
+						? "和对话共用同一个接口地址与密钥。\n"
+						: "";
+		return group("绘图", rows, mode ? modeNote + "对话模型需要支持工具调用，才能自己决定要不要画图。\n图片要小于 9 MB。" : "可选择「跟随对话模型」共用对话接口，或选择 / 添加「专门出图网站」独立出图。");
 	};
 
 	// ---------- 提示词页 ----------
@@ -1375,54 +1433,70 @@ export function client(boot) {
 		load(false);
 	}
 
-	/** 添加服务商：弹出模板列表，点一个就照它新建一份自定义服务商（还只是草稿，点「保存」才写入） */
-	function openTemplates() {
-		ui.sheet = { target: "templates" };
-		const body = openSheet("添加服务商");
+	/** 添加服务商 / 专门出图网站：弹出模板列表，点一个就照它新建一份（还只是草稿，点「保存」才写入） */
+	function openTemplates(purpose) {
+		const isImage = purpose === "image";
+		ui.sheet = { target: "templates", purpose: isImage ? "image" : "chat" };
+		const body = openSheet(isImage ? "添加专门出图网站" : "添加服务商");
+		const allowed = isImage ? view.templates.filter(item => item.format === "openai" || item.format === "responses") : view.templates;
 		for (const group of ["通用", "常用服务", "本机"]) {
+			const groupItems = allowed.filter(item => item.group === group);
+			if (!groupItems.length) continue;
 			body.append(
 				h("p", { class: "group-title" }, group),
 				h(
 					"div",
 					{ class: "list boxed" },
-					view.templates
-						.filter(item => item.group === group)
-						.map(item =>
-							h(
-								"button",
-								{ type: "button", class: "row tpl", onclick: () => addCustom(item) },
-								grow(h("p", { class: "l1" }, item.name), h("p", { class: "l2" }, [item.name === formatInfo(item.format).label ? "" : formatInfo(item.format).label, item.note || item.url.replace(/^https?:\/\//, "")].filter(Boolean).join(SEP))),
-								h("span", { class: "chev" }, icon("chevron", 16)),
-							),
-						),
+					groupItems.map(item => {
+						const title = isImage && item.id === "blank-openai" ? "专门出图网站（自定义地址）" : item.name;
+						return h(
+							"button",
+							{ type: "button", class: "row tpl", onclick: () => addCustom(item, purpose) },
+							grow(h("p", { class: "l1" }, title), h("p", { class: "l2" }, [item.name === formatInfo(item.format).label ? "" : formatInfo(item.format).label, item.note || item.url.replace(/^https?:\/\//, "")].filter(Boolean).join(SEP))),
+							h("span", { class: "chev" }, icon("chevron", 16)),
+						);
+					}),
 				),
 			);
 		}
 	}
 
-	/** 照模板新建一份自定义服务商，并选用它；名字和已有的重复时加个序号 */
-	function addCustom(template) {
+	/** 照模板新建一份自定义服务商或专门出图网站，并选用它；名字和已有的重复时加个序号 */
+	function addCustom(template, purpose) {
+		const isImage = purpose === "image";
 		const ids = idsOf(val);
 		closeSheet();
 		if (ids.length >= view.limits.custom) return toast("最多添加 " + view.limits.custom + " 个自定义服务商。", "bad");
 		let id = "";
 		while (!id || ids.includes(id) || idsOf(saved).includes(id)) id = (Math.random().toString(36).slice(2) + "000000").slice(0, 6);
 		const names = ids.map(other => val(fieldName(other, "Name")));
-		let name = template.name;
-		for (let number = 2; names.includes(name); number++) name = template.name + " " + number;
+		const baseName = isImage && template.id === "blank-openai" ? "专门出图网站" : template.name;
+		let name = baseName;
+		for (let number = 2; names.includes(name); number++) name = baseName + " " + number;
 		edit("CustomIds", [...ids, id].join(","));
 		edit(fieldName(id, "Name"), name);
 		edit(fieldName(id, "Format"), template.format);
 		if (template.url) edit(fieldName(id, "URL"), template.url);
-		edit("Provider", "custom:" + id);
-		ui.manualModel.chat = false;
-		renderPage();
+		if (isImage) {
+			edit(fieldName(id, "Role"), "image");
+			edit("ImageProvider", "custom:" + id);
+			ui.manualModel.image = false;
+			renderPage();
+			scheduleAutoFetch("image", 120, "view");
+		} else {
+			edit("Provider", "custom:" + id);
+			ui.manualModel.chat = false;
+			if (isFollowingImage()) ui.manualModel.image = false;
+			renderPage();
+			if (isFollowingImage()) scheduleAutoFetch("image", 120, "view");
+		}
 	}
 
-	/** 删除一份自定义服务商：先问一句；只是改草稿（把它从编号清单里去掉），点「保存」才真的删（它的设置、密钥由保存时一起清掉） */
+	/** 删除一份自定义服务商或专门出图网站：先问一句；只是改草稿（把它从编号清单里去掉），点「保存」才真的删 */
 	async function deleteCustom(id) {
-		const name = customItem(id, val).label;
-		if (!(await ask("删除服务商", "把「" + name + "」从列表里去掉？\n点「保存」后才真的删除，点「放弃」可以恢复。", { confirm: "删除", danger: true }))) return;
+		const item = customItem(id, val);
+		const title = item.role === "image" ? "删除出图网站" : "删除服务商";
+		if (!(await ask(title, "把「" + item.label + "」从列表里去掉？\n点「保存」后才真的删除，点「放弃」可以恢复。", { confirm: "删除", danger: true }))) return;
 		for (const field of view.customFields) delete draft[fieldName(id, field)];
 		edit("CustomIds", idsOf(val).filter(other => other !== id).join(","));
 		if (val("Provider") === "custom:" + id) edit("Provider", view.providers[0].id);

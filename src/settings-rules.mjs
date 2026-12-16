@@ -1,5 +1,5 @@
-import { IMAGE_PROVIDERS, IMAGE_SEPARATE, TIMEOUT, normalizeRelayURL, resolveImageProviderName } from "./config.mjs";
-import { FORMATS, MAX_CUSTOM, TOKEN_FIELDS, VISION_MODES, isCustomId, parseBody, parseCustomName, parseHeaders, parseProviderId } from "./custom.mjs";
+import { IMAGE_FOLLOW, IMAGE_SEPARATE, TIMEOUT, normalizeRelayURL, resolveImageProviderName } from "./config.mjs";
+import { CUSTOM_ROLES, FORMATS, MAX_CUSTOM, TOKEN_FIELDS, VISION_MODES, isCustomId, parseBody, parseCustomName, parseHeaders, parseProviderId } from "./custom.mjs";
 import { FEATURES } from "./features.mjs";
 import { PROVIDERS, resolveProviderName } from "./providers.mjs";
 
@@ -100,9 +100,9 @@ const RULES = {
 	},
 	ImageProvider: raw => {
 		const trimmed = raw.trim();
-		if (!trimmed || trimmed.toLowerCase() === "off") return ok("");
+		if (!trimmed || ["off", "关闭", "不出图", "不画图"].includes(trimmed.toLowerCase())) return ok("");
 		const name = resolveImageProviderName(trimmed);
-		return name && (name === IMAGE_SEPARATE || IMAGE_PROVIDERS.includes(name) || parseProviderId(name)) ? ok(name) : fail("绘图只支持默认接口（relay）、单独接口（separate），或 OpenAI 兼容 / Responses 格式的自定义服务商。");
+		return name && (name === IMAGE_FOLLOW || name === IMAGE_SEPARATE || parseProviderId(name)) ? ok(name) : fail("出图方式只支持：不出图（off）、跟随对话模型（follow）、专门出图网站（separate），或自定义出图站点。");
 	},
 	ImageURL: raw => {
 		const line = singleLine(raw, "画图接口地址", LIMIT.url);
@@ -193,6 +193,10 @@ const CUSTOM_RULES = {
 	TokensField: raw => {
 		const text = raw.trim();
 		return !text || TOKEN_FIELDS.includes(text) ? ok(text) : fail("回答长度字段只能选 max_tokens 或 max_completion_tokens。");
+	},
+	Role: raw => {
+		const text = raw.trim().toLowerCase();
+		return !text || CUSTOM_ROLES.includes(text) ? ok(text) : fail("服务商用途只能选 chat 或 image。");
 	},
 };
 

@@ -46,7 +46,7 @@ https://raw.githubusercontent.com/IGuanggg/siri-llm/main/Siri.LLM.stoverride
 **快速上手（自动获取模型）**：
 
 - 在 Stash / Surge / Loon 的参数界面里只需填写 `RelayURL`（Base URL）和 `RelayKey`（API Key），`RelayModel` **可留空**，会自动从网站 `/v1/models`（并兼容 `/models`、`/v1/models` 回退）获取可用模型。
-- 画图既可与对话共用接口（`ImageProvider = relay`），也可选择「单独接口」（`ImageProvider = separate`）单独填 `ImageURL` 和 `ImageKey`，或在设置面板里选任意自定义站点。
+- 出图支持三种方式：**不出图**（`ImageProvider = off`）、**跟随对话模型**（`ImageProvider = follow`，自动复用当前对话站点与密钥）、或**专门出图网站**（`ImageProvider = separate` 单独填写 `ImageURL` / `ImageKey`，也可在设置面板的「绘图」里点击「+ 添加专门出图网站……」独立管理多个出图网站，不与对话模型混在一起）。
 - 点击 Stash 首页的「Siri 大模型」磁贴、覆写页的打开链接（或前往 iOS 设置 → 千问 → 反馈与申诉）打开设置面板，切到「模型」页后，填好或改好接口地址与密钥会**自动拉取网站模型列表**，模型行自动切换为下拉选择器（附「搜索」「刷新」「手填」），可直接点选并保存。
 - 如需同时管理多个站点（OpenRouter、硅基流动、本机 Ollama、Azure OpenAI 等），在设置面板「模型」页的服务商下拉框点「+ 添加服务商……」即可按模板新增。
 - 覆写参数表单需要 Stash 5.0 及以上。

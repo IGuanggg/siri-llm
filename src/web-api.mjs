@@ -2,7 +2,7 @@ import { describeAccount } from "./account.mjs";
 import { ARGUMENTS } from "./arguments.mjs";
 import { bytesToBase64 } from "./bytes.mjs";
 import { DEFAULT_COMPOSE_PROMPT } from "./compose.mjs";
-import { IMAGE_SEPARATE, TIMEOUT, defaultSystemPrompt, maskKey, resolveConfig, resolveImageConfig, resolveImageProviderName } from "./config.mjs";
+import { TIMEOUT, defaultSystemPrompt, maskKey, resolveConfig, resolveImageConfig, resolveImageProviderName } from "./config.mjs";
 import { USER_AGENT } from "./constants.mjs";
 import { CUSTOM_FIELDS, FORMATS, MAX_CUSTOM, TEMPLATES, customName, parseIds, parseProviderId } from "./custom.mjs";
 import { describeFeatures } from "./features.mjs";
@@ -70,7 +70,7 @@ function summarize(cfg, image, autoModel = false) {
 		...(cfg.baseURL ? { baseURL: cfg.baseURL } : {}),
 		label: cfg.label,
 		model: cfg.model,
-		image: image === null ? null : image.ok ? { ok: true, label: image.label, model: image.model } : { ok: false, error: plain(image.error) },
+		image: image === null ? null : image.ok ? { ok: true, label: image.label, model: image.model, ...(image.following && { following: true }) } : { ok: false, error: plain(image.error) },
 	};
 }
 
@@ -105,7 +105,7 @@ export function buildView() {
 	// 别名和大小写规范成面板里下拉选项的写法
 	values.Provider = resolveProviderName(args.Provider || DEFAULT_PROVIDER) ?? (args.Provider || DEFAULT_PROVIDER);
 	const rawImage = String(args.ImageProvider ?? "").trim();
-	values.ImageProvider = !rawImage || rawImage.toLowerCase() === "off" ? "" : (resolveImageProviderName(rawImage) ?? rawImage);
+	values.ImageProvider = !rawImage || ["off", "关闭", "不出图", "不画图"].includes(rawImage.toLowerCase()) ? "" : (resolveImageProviderName(rawImage) ?? rawImage);
 	const format = String(values.RelayFormat ?? "").toLowerCase();
 	values.RelayFormat = format === "claude" ? "anthropic" : ["openai", "anthropic", "responses"].includes(format) ? format : "openai";
 	// 开关统一成 1 / 0（没填、填空都是打开）
@@ -186,8 +186,7 @@ function withPlaceholderModels(args) {
 		if (!args[customName(customId, "Model")]) patch[customName(customId, "Model")] = "-";
 	} else if (chat && !PROVIDERS[chat].model && !args[`${PROVIDERS[chat].arg}Model`]) patch[`${PROVIDERS[chat].arg}Model`] = "-";
 	const image = resolveImageProviderName(args.ImageProvider ?? "");
-	const imageDefault = image && image !== IMAGE_SEPARATE && !parseProviderId(image) ? PROVIDERS[image].image?.model : "";
-	if (image && !imageDefault && !args.ImageModel) patch.ImageModel = "-";
+	if (image && !args.ImageModel) patch.ImageModel = "-";
 	return { ...args, ...patch };
 }
 
@@ -231,9 +230,8 @@ async function models({ values, target }) {
 		const image = resolveImageConfig(args);
 		if (!image) return { ok: false, error: "还没有选绘图的服务商。" };
 		if (!image.ok) return { ok: false, error: plain(image.error) };
-		// 画图接口是 OpenAI 风格的，列模型也用 OpenAI 的写法
-		const thirdParty = image.provider === "relay" || image.provider === IMAGE_SEPARATE || Boolean(parseProviderId(image.provider));
-		source = { ...image, format: "openai", ...(thirdParty && { thirdParty: true }), ...(args.Policy && { policy: args.Policy }) };
+		// 画图接口是 OpenAI 风格的，列模型也用 OpenAI 的写法；所有自定义/中转/专门出图接口都开启候选路径回退
+		source = { ...image, format: "openai", thirdParty: true, ...(args.Policy && { policy: args.Policy }) };
 	} else {
 		source = resolveConfig(args);
 		if (!source.ok) return { ok: false, error: plain(source.error) };

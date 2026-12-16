@@ -90,8 +90,8 @@ test("resolveImageConfig：Claude 格式和 Azure 的不能画图；没填 Image
 	for (const format of ["anthropic", "azure"]) assert.match(resolveImageConfig({ ImageProvider: `custom:${ID}`, ImageModel: "i", ...draft({ Format: format }) }).error, /我的中转 的接口格式不能画图，画图要选 OpenAI 兼容或 OpenAI Responses 格式的服务商/, format);
 	assert.match(resolveImageConfig({ ImageProvider: `custom:${ID}`, ...draft() }).error, /画图的模型名称（ImageModel）没填/);
 	assert.match(resolveImageConfig({ ImageProvider: `custom:${ID}`, ImageModel: "i", ...draft({ URL: "" }) }).error, /我的中转 的地址没填/);
-	assert.match(resolveImageConfig({ ImageProvider: `custom:${ID}`, ImageModel: "i" }).error, /画图用的自定义服务商找不到了/);
-	assert.match(resolveImageConfig({ ImageProvider: "nope" }).error, /ImageProvider 填得不对（nope）。可以填：off（关闭）、relay/);
+	assert.match(resolveImageConfig({ ImageProvider: `custom:${ID}`, ImageModel: "i" }).error, /画图用的自定义网站找不到了/);
+	assert.match(resolveImageConfig({ ImageProvider: "nope" }).error, /ImageProvider 填得不对（nope）。可以填：off（不出图）、follow（跟随对话模型）、separate（专门出图网站）/);
 	assert.deepEqual(IMAGE_PROVIDERS, ["relay"]);
 });
 
@@ -149,9 +149,10 @@ test("Provider / ImageProvider 认 custom:<编号>（规范成小写）；不认
 	assert.deepEqual(check("Provider", "custom:AB12CD"), { value: "custom:ab12cd" });
 	assert.deepEqual(check("Provider", "custom:"), { error: "不认识的服务商：custom:" });
 	assert.deepEqual(check("ImageProvider", "custom:ab12cd"), { value: "custom:ab12cd" });
-	assert.deepEqual(check("ImageProvider", "relay"), { value: "relay" });
+	assert.deepEqual(check("ImageProvider", "follow"), { value: "follow" });
+	assert.deepEqual(check("ImageProvider", "relay"), { value: "follow" });
 	assert.deepEqual(check("ImageProvider", "separate"), { value: "separate" });
-	assert.match(check("ImageProvider", "deepseek").error, /绘图只支持默认接口（relay）、单独接口（separate），或 OpenAI 兼容 \/ Responses 格式的自定义服务商/);
+	assert.match(check("ImageProvider", "deepseek").error, /出图方式只支持：不出图（off）、跟随对话模型（follow）、专门出图网站（separate）/);
 	assert.deepEqual(check(C("Nope"), "x"), { error: `不认识的设置项：${C("Nope")}` });
 	assert.deepEqual(check("Custom_AB12CD_Name", "x"), { error: "不认识的设置项：Custom_AB12CD_Name" });
 	assert.equal(isSettingName("Provider"), true);

@@ -18,8 +18,9 @@ export const MAX_CUSTOM = 20;
 /** 编号：小写字母和数字 */
 const ID = /^[a-z0-9]{3,12}$/;
 
-/** 每份自定义服务商有哪些设置项 */
-export const CUSTOM_FIELDS = ["Name", "Format", "URL", "Key", "Model", "Vision", "UserAgent", "Headers", "Body", "TokensField"];
+/** 每份自定义服务商有哪些设置项（Role 为 image 时是专门出图网站，不混进对话下拉框） */
+export const CUSTOM_FIELDS = ["Name", "Format", "URL", "Key", "Model", "Vision", "UserAgent", "Headers", "Body", "TokensField", "Role"];
+export const CUSTOM_ROLES = ["chat", "image"];
 const FIELD_NAME = new RegExp(`^Custom_([a-z0-9]{3,12})_(${CUSTOM_FIELDS.join("|")})$`);
 
 /**
@@ -204,6 +205,7 @@ export function readCustom(args, id) {
 		headers: headers.ok ? headers.value : {},
 		body: body.ok ? body.value : {},
 		tokensField: TOKEN_FIELDS.includes(text("TokensField")) ? text("TokensField") : "",
+		role: text("Role").toLowerCase() === "image" ? "image" : "chat",
 	};
 }
 

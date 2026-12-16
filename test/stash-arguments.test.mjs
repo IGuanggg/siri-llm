@@ -74,9 +74,9 @@ test("arguments：select 的选项——值是字符串且不重复，和参数�
 		{ value: "responses", label: "OpenAI Responses（/responses）" },
 	]);
 	assert.deepEqual(declared.ImageProvider.options, [
-		{ value: "off", label: "关闭（不画图）" },
-		{ value: "relay", label: "和对话共用接口与密钥" },
-		{ value: "separate", label: "使用下方单独的画图接口与密钥" },
+		{ value: "off", label: "不出图（关闭）" },
+		{ value: "follow", label: "跟随对话模型（共用当前对话的接口与密钥）" },
+		{ value: "separate", label: "专门出图网站（使用下方单独的地址与密钥）" },
 	]);
 	assert.equal(declared.ImageURL.type, "input");
 	assert.equal(declared.ImageKey.type, "input");

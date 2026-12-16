@@ -36,7 +36,7 @@ test("state：值来自模块参数，密钥只给「有没有填」和遮住的
 	const view = await api("state");
 	assert.equal(view.ok, true);
 	assert.equal(view.values.Provider, "relay");
-	assert.equal(view.values.ImageProvider, "relay");
+	assert.equal(view.values.ImageProvider, "follow");
 	assert.equal(view.values.Timeout, "45");
 	assert.equal(view.values.RelayModel, "claude-sonnet-4-5");
 	assert.deepEqual(view.secrets.RelayKey, { hint: "sk-d…cdef" });
@@ -101,7 +101,7 @@ test("state：绘图配置的问题单独说明，不受对话配置是否完整
 
 	fresh({ RelayURL: "https://a.com/v1", RelayModel: "m", ImageProvider: "relay", ImageModel: "flux" });
 	view = await api("state");
-	assert.deepEqual(view.config.image, { ok: true, label: "默认接口", model: "flux" });
+	assert.deepEqual(view.config.image, { ok: true, label: "默认接口", model: "flux", following: true });
 	assert.equal(view.config.baseURL, "https://a.com/v1");
 
 	fresh({ RelayURL: "https://a.com/v1", RelayModel: "m", ImageProvider: "off" });
@@ -314,7 +314,7 @@ test("models：给绘图列模型时用绘图服务商的地址和密钥（OpenA
 	const sep = await api("models", { target: "image", values: { ImageProvider: "separate", ImageURL: up.url, ImageKey: "sk-separate-1234567890" } });
 	assert.deepEqual(sep.models, ["img-1", "img-2"]);
 	assert.equal(up.requests.at(-1).headers.authorization, "Bearer sk-separate-1234567890");
-	assert.deepEqual(await api("models", { target: "image", values: { ImageProvider: "separate" } }), { ok: false, error: "画图用的单独接口地址没填，或不是以 http:// 或 https:// 开头。" });
+	assert.deepEqual(await api("models", { target: "image", values: { ImageProvider: "separate" } }), { ok: false, error: "专门出图网站的地址没填，或不是以 http:// 或 https:// 开头。" });
 
 	fresh({ RelayURL: "https://chat.example.com/v1", RelayModel: "m", ImageProvider: "separate", ImageURL: "https://draw.example.com/v1", ImageKey: "sk-separate-1234567890", ImageModel: "img-1" });
 	const state = await api("state");
@@ -323,7 +323,7 @@ test("models：给绘图列模型时用绘图服务商的地址和密钥（OpenA
 	assert.ok(!("ImageKey" in state.values), "单独画图密钥不能出现在普通设置值里");
 	assert.deepEqual(state.secrets.ImageKey, { hint: "sk-s…7890" });
 	assert.ok(!JSON.stringify(state).includes("1234567890"), "单独画图密钥不会出现在响应里");
-	assert.deepEqual(state.config.image, { ok: true, label: "单独接口", model: "img-1" });
+	assert.deepEqual(state.config.image, { ok: true, label: "专门出图网站", model: "img-1" });
 });
 
 test("models：上游报错时返回原因；策略来自草稿", async t => {
@@ -383,7 +383,7 @@ test("draw：图片太大、格式认不出、上游报错、没选绘图服务�
 
 	assert.deepEqual(await api("draw", {}), { ok: false, error: "还没有选绘图的服务商。" });
 	assert.deepEqual(await api("draw", { values: { ImageProvider: "relay" } }), { ok: false, error: "画图用的接口地址没填，或不是以 http:// 或 https:// 开头。" });
-	await rejects(api("draw", { values: { ImageProvider: "claude" } }), 400, /绘图只支持/);
+	await rejects(api("draw", { values: { ImageProvider: "claude" } }), 400, /出图方式只支持/);
 });
 
 test("reset 清掉面板里保存的全部设置，改回用模块参数；clear-stats 只清统计，不动设置", async () => {

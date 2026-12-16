@@ -131,15 +131,33 @@ test("画图配置：留空或 off 就是不画；用默认接口画图时地址
 	assert.equal(resolveConfig({ ...chat, ImageProvider: "off" }).image, null);
 	assert.equal(resolveConfig({ ...chat, ImageProvider: "OFF" }).image, null);
 
-	const ok = resolveConfig({ RelayURL: "https://img.example.com", RelayModel: "m", ImageProvider: "relay", ImageModel: "flux" }).image;
-	assert.deepEqual([ok.ok, ok.provider, ok.label, ok.baseURL, ok.key, ok.model], [true, "relay", "默认接口", "https://img.example.com/v1", "", "flux"]);
-	assert.match(resolveConfig({ ...chat, ImageProvider: "relay" }).image.error, /ImageModel/);
-	assert.match(resolveImageConfig({ ImageProvider: "relay", ImageModel: "flux" }).error, /RelayURL/);
+	const ok = resolveConfig({ RelayURL: "https://img.example.com", RelayModel: "m", ImageProvider: "follow", ImageModel: "flux" }).image;
+	assert.deepEqual([ok.ok, ok.provider, ok.following, ok.label, ok.baseURL, ok.key, ok.model], [true, "follow", "relay", "默认接口", "https://img.example.com/v1", "", "flux"]);
+	// 旧写法 relay 仍作为 follow 别名兼容
+	const legacy = resolveConfig({ RelayURL: "https://img.example.com", RelayModel: "m", ImageProvider: "relay", ImageModel: "flux" }).image;
+	assert.deepEqual([legacy.ok, legacy.provider, legacy.baseURL], [true, "follow", "https://img.example.com/v1"]);
+	// 跟随对话模型：对话切到自定义站点时，画图自动跟着用这个自定义站点的地址、密钥和请求头
+	const followCustom = resolveConfig({
+		Provider: "custom:abc123",
+		CustomIds: "abc123",
+		Custom_abc123_Name: "对话站",
+		Custom_abc123_Format: "openai",
+		Custom_abc123_URL: "https://chat-custom.example.com",
+		Custom_abc123_Key: "sk-custom-chat",
+		Custom_abc123_Model: "gpt-5",
+		Custom_abc123_Headers: "X-Site: 1",
+		ImageProvider: "follow",
+		ImageModel: "flux-pro",
+	}).image;
+	assert.deepEqual([followCustom.ok, followCustom.provider, followCustom.following, followCustom.label, followCustom.baseURL, followCustom.key, followCustom.model], [true, "follow", "custom:abc123", "对话站", "https://chat-custom.example.com/v1", "sk-custom-chat", "flux-pro"]);
+	assert.deepEqual(followCustom.headers, { "X-Site": "1" });
+	assert.match(resolveConfig({ ...chat, ImageProvider: "follow" }).image.error, /ImageModel/);
+	assert.match(resolveImageConfig({ ImageProvider: "follow", ImageModel: "flux" }).error, /RelayURL/);
 
-	// 单独画图接口：地址和密钥独立于对话，密钥可留空，支持中文别名
+	// 专门出图网站：地址和密钥独立于对话，密钥可留空，支持中文别名
 	const sep = resolveConfig({ ...chat, ImageProvider: "separate", ImageURL: "https://draw.example.com", ImageKey: "Bearer sk-draw", ImageModel: "gpt-image-1" }).image;
-	assert.deepEqual([sep.ok, sep.provider, sep.label, sep.baseURL, sep.key, sep.model], [true, "separate", "单独接口", "https://draw.example.com/v1", "sk-draw", "gpt-image-1"]);
-	const sepNoKey = resolveConfig({ ...chat, ImageProvider: "单独", ImageURL: "http://127.0.0.1:8080/v1", ImageModel: "sdxl" }).image;
+	assert.deepEqual([sep.ok, sep.provider, sep.label, sep.baseURL, sep.key, sep.model], [true, "separate", "专门出图网站", "https://draw.example.com/v1", "sk-draw", "gpt-image-1"]);
+	const sepNoKey = resolveConfig({ ...chat, ImageProvider: "专门出图", ImageURL: "http://127.0.0.1:8080/v1", ImageModel: "sdxl" }).image;
 	assert.deepEqual([sepNoKey.ok, sepNoKey.provider, sepNoKey.key, sepNoKey.baseURL], [true, "separate", "", "http://127.0.0.1:8080/v1"]);
 	assert.match(resolveConfig({ ...chat, ImageProvider: "separate", ImageModel: "flux" }).image.error, /ImageURL/);
 	assert.match(resolveConfig({ ...chat, ImageProvider: "separate", ImageURL: "https://draw.example.com" }).image.error, /ImageModel/);
@@ -162,7 +180,7 @@ test("画图配置有问题时不影响对话，只在 image 里说明原因", (
 	const unknown = resolveConfig({ RelayURL: "https://a.com/v1", RelayModel: "m", ImageProvider: "nope" }).image;
 	assert.equal(unknown.ok, false);
 	assert.match(unknown.error, /nope/);
-	assert.match(unknown.error, /off（关闭）、relay/);
+	assert.match(unknown.error, /off（不出图）、follow（跟随对话模型）、separate（专门出图网站）/);
 });
 
 test("内置系统提示词：只有画图配好了才会要求模型调用画图工具；视频一律说明做不了", () => {

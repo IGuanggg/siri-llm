@@ -35,28 +35,28 @@ arguments:
     description: '留空会自动从网站 /models 获取可用模型；也可在设置面板（iOS 设置 > 千问 > 反馈与申诉）里点选切换。'
   ImageProvider:
     type: select
-    title: '[画图] 接口方式'
+    title: '[画图] 出图方式'
     description: '开启后，对话模型需要支持工具调用。'
     default: 'off'
     options:
       - value: 'off'
-        label: '关闭（不画图）'
-      - value: 'relay'
-        label: '和对话共用接口与密钥'
+        label: '不出图（关闭）'
+      - value: 'follow'
+        label: '跟随对话模型（共用当前对话的接口与密钥）'
       - value: 'separate'
-        label: '使用下方单独的画图接口与密钥'
+        label: '专门出图网站（使用下方单独的地址与密钥）'
   ImageURL:
     type: input
-    title: '[画图] 单独接口地址（Base URL）'
-    description: '仅选 separate（单独接口）时填写；写到 /v1 为止，只写域名会自动补上 /v1。'
+    title: '[画图] 专门出图网站地址（Base URL）'
+    description: '仅选 separate（专门出图网站）时填写；写到 /v1 为止，只写域名会自动补上 /v1。'
   ImageKey:
     type: input
-    title: '[画图] 单独密钥（API Key）'
-    description: '仅选 separate（单独接口）时填写；自建免密钥服务可以留空。'
+    title: '[画图] 专门出图网站密钥（API Key）'
+    description: '仅选 separate（专门出图网站）时填写；自建免密钥服务可以留空。'
   ImageModel:
     type: input
     title: '[画图] 模型名称'
-    description: '启用画图后填写；也可在设置面板里自动获取并选择。'
+    description: '启用出图后填写；也可在设置面板里自动获取并选择。'
   EnableChat:
     type: switch
     title: '[接管] Siri 对话'

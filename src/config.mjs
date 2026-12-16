@@ -85,15 +85,19 @@ export function parseArgument(raw) {
 	return result;
 }
 
-/** 能画图的内置服务商名称（另支持 separate 单独接口，以及 OpenAI 兼容 / Responses 格式的自定义服务商） */
+/** 能画图的内置服务商名称（另支持 follow 跟随对话模型、separate 专门出图网站，以及 OpenAI 兼容 / Responses 格式的自定义站点） */
 export const IMAGE_PROVIDERS = Object.keys(PROVIDERS).filter(name => PROVIDERS[name].image);
 
-/** 单独画图接口的取值（使用 ImageURL + ImageKey，与对话独立） */
+/** 跟随当前对话模型的取值（自动复用当前对话站点的地址、密钥与请求头） */
+export const IMAGE_FOLLOW = "follow";
+/** 专门出图网站的取值（使用 ImageURL + ImageKey，与对话独立） */
 export const IMAGE_SEPARATE = "separate";
-const IMAGE_SEPARATE_ALIASES = new Set(["separate", "standalone", "independent", "dedicated", "单独", "独立", "单独接口", "独立接口"]);
+const IMAGE_OFF_ALIASES = new Set(["off", "关闭", "不出图", "不画图"]);
+const IMAGE_FOLLOW_ALIASES = new Set(["follow", "same", "chat", "relay", "默认接口", "中转", "跟随", "跟随对话", "跟随对话模型"]);
+const IMAGE_SEPARATE_ALIASES = new Set(["separate", "standalone", "independent", "dedicated", "单独", "独立", "单独接口", "独立接口", "专门出图", "专门出图网站"]);
 
 /**
- * 规范化画图服务商名称：默认接口（relay）、单独接口（separate）、或自定义服务商（custom:<编号>）。
+ * 规范化画图方式：跟随对话模型（follow）、专门出图网站（separate）、或自定义站点（custom:<编号>）。
  * @param {string} value 用户填写的值，不区分大小写
  * @returns {string|null} 规范化后的名称；不认识时返回 null
  */
@@ -102,23 +106,25 @@ export function resolveImageProviderName(value) {
 		.trim()
 		.toLowerCase();
 	if (!name) return null;
+	if (IMAGE_FOLLOW_ALIASES.has(name)) return IMAGE_FOLLOW;
 	if (IMAGE_SEPARATE_ALIASES.has(name)) return IMAGE_SEPARATE;
-	return resolveProviderName(name);
+	const customId = parseProviderId(name);
+	return customId ? customProviderId(customId) : null;
 }
 
 /** Imagen 已从 Gemini API 下线，发过去只会 404；Google 的地址配了 imagen 模型时，直接说明该换什么 */
 const imagenGone = (baseURL, model) => (isGeminiURL(baseURL) && /^(?:models\/)?imagen/i.test(model) ? "Imagen 系列已经从 Gemini API 下线，请把绘图模型（ImageModel）改成 gemini-nano-banana-3。" : "");
 
 /**
- * 单独的画图接口：使用 ImageURL、ImageKey（可留空）和 ImageModel，不和对话共用。
+ * 专门出图网站：使用 ImageURL、ImageKey（可留空）和 ImageModel，不和对话共用。
  * @param {Record<string, string>} args 参数
  * @returns {{ok:true,provider:string,label:string,baseURL:string,key:string,model:string,extra:object}|{ok:false,error:string,label:string}} 画图配置
  */
 function resolveSeparateImage(args) {
-	const label = "单独接口";
+	const label = "专门出图网站";
 	const failed = error => ({ ok: false, error, label });
 	const baseURL = normalizeRelayURL(args.ImageURL ?? "");
-	if (!baseURL) return failed("画图用的单独接口地址（ImageURL）没填，或不是以 http:// 或 https:// 开头。");
+	if (!baseURL) return failed("专门出图网站的地址（ImageURL）没填，或不是以 http:// 或 https:// 开头。");
 	const model = (args.ImageModel ?? "").trim();
 	if (!model) return failed("画图的模型名称（ImageModel）没填。");
 	const gone = imagenGone(baseURL, model);
@@ -128,44 +134,65 @@ function resolveSeparateImage(args) {
 }
 
 /**
- * 整理画图配置。可以和对话/自定义服务商共用接口与密钥，也可以选 separate 用单独的 ImageURL + ImageKey。
+ * 跟随当前对话模型：复用当前对话服务商（默认接口或自定义站点）的地址、密钥、User-Agent 和请求头。
  * @param {Record<string, string>} args 参数
- * @returns {null|{ok:true,provider:string,label:string,baseURL:string,key:string,model:string,extra:object,userAgent?:string,headers?:object}|{ok:false,error:string}} null 表示没开画图
+ * @returns {{ok:true,provider:string,following:string,label:string,baseURL:string,key:string,model:string,extra:object,userAgent?:string,headers?:object}|{ok:false,error:string,label:string}} 画图配置
  */
-function resolveImage(args) {
+function resolveFollowImage(args) {
 	const text = key => args[key] ?? "";
-	const raw = text("ImageProvider");
-	if (!raw || raw.toLowerCase() === "off") return null;
-	const name = resolveImageProviderName(raw);
-	if (name === IMAGE_SEPARATE) return resolveSeparateImage(args);
-	const customId = name && parseProviderId(name);
-	if (customId) return resolveCustomImage(args, customId);
-	const preset = name && PROVIDERS[name];
-	if (!preset?.image) return { ok: false, error: `ImageProvider 填得不对（${raw}）。可以填：off（关闭）、${[...IMAGE_PROVIDERS, IMAGE_SEPARATE].join("、")}，或在设置面板选自定义服务商。` };
-
-	const model = text("ImageModel") || preset.image.model;
-	const key = text(`${preset.arg}Key`).replace(/^Bearer\s+/i, "");
-	const baseURL = name === "relay" ? normalizeRelayURL(text("RelayURL")) : preset.baseURL;
+	const chatName = resolveProviderName(text("Provider") || DEFAULT_PROVIDER);
+	if (!chatName) return { ok: false, error: "当前对话服务商配置不对，画图无法跟随。", label: "跟随对话" };
+	const customId = parseProviderId(chatName);
+	if (customId) {
+		const res = resolveCustomImage(args, customId, { following: true });
+		return res.ok ? { ...res, provider: IMAGE_FOLLOW, following: customProviderId(customId) } : res;
+	}
+	const preset = PROVIDERS[chatName];
 	const failed = error => ({ ok: false, error, label: preset.label });
+	const baseURL = normalizeRelayURL(text("RelayURL"));
 	if (!baseURL) return failed("画图用的接口地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。");
+	const model = text("ImageModel").trim() || preset.image?.model || "";
 	if (!model) return failed("画图的模型名称（ImageModel）没填。");
 	const gone = imagenGone(baseURL, model);
 	if (gone) return failed(gone);
-	if (!key && name !== "relay") return failed(`${preset.label} 的密钥（${preset.arg}Key）没填，画图要用它。`);
-	return { ok: true, provider: name, label: preset.label, baseURL, key, model, extra: preset.image.body?.(model) ?? {} };
+	const key = text(`${preset.arg}Key`).replace(/^Bearer\s+/i, "");
+	return { ok: true, provider: IMAGE_FOLLOW, following: chatName, label: preset.label, baseURL, key, model, extra: preset.image?.body?.(model) ?? {} };
 }
 
 /**
- * 用自定义服务商画图：地址、密钥、请求头用它自己的，模型名取 ImageModel。
+ * 整理画图配置。支持三种方式：不出图（off）、跟随对话模型（follow）、专门出图网站（separate 或 custom:<编号>）。
+ * @param {Record<string, string>} args 参数
+ * @returns {null|{ok:true,provider:string,following?:string,label:string,baseURL:string,key:string,model:string,extra:object,userAgent?:string,headers?:object}|{ok:false,error:string}} null 表示不出图
+ */
+function resolveImage(args) {
+	const raw = (args.ImageProvider ?? "").trim();
+	if (!raw || IMAGE_OFF_ALIASES.has(raw.toLowerCase())) return null;
+	const name = resolveImageProviderName(raw);
+	if (name === IMAGE_FOLLOW) return resolveFollowImage(args);
+	if (name === IMAGE_SEPARATE) return resolveSeparateImage(args);
+	const customId = name && parseProviderId(name);
+	if (customId) return resolveCustomImage(args, customId);
+	return { ok: false, error: `ImageProvider 填得不对（${raw}）。可以填：off（不出图）、follow（跟随对话模型）、separate（专门出图网站），或在设置面板添加出图网站。` };
+}
+
+/**
+ * 用自定义站点画图：地址、密钥、请求头用它自己的，模型名取 ImageModel。
  * @param {Record<string, string>} args 参数
  * @param {string} id 自定义服务商的编号
+ * @param {{following?:boolean}} [options] following 为 true 时表示由「跟随对话模型」触发
  * @returns {{ok:true,provider:string,label:string,baseURL:string,key:string,model:string,extra:object,userAgent?:string,headers?:object}|{ok:false,error:string,label:string}} 画图配置
  */
-function resolveCustomImage(args, id) {
+function resolveCustomImage(args, id, { following = false } = {}) {
 	const profile = readCustom(args, id);
-	const failed = error => ({ ok: false, error, label: profile.exists ? profile.name : "自定义服务商" });
-	if (!profile.exists) return failed("画图用的自定义服务商找不到了，可能已经删掉了。请在设置面板的「模型」页重新选。");
-	if (!["openai", "responses"].includes(profile.format)) return failed(`${profile.name} 的接口格式不能画图，画图要选 OpenAI 兼容或 OpenAI Responses 格式的服务商。`);
+	const failed = error => ({ ok: false, error, label: profile.exists ? profile.name : following ? "跟随对话" : "专门出图网站" });
+	if (!profile.exists) return failed(following ? "当前对话服务商已删除，请先重新选择对话服务商或改选专门出图网站。" : "画图用的自定义网站找不到了，可能已经删掉了。请在设置面板的「模型」页重新选。");
+	if (!["openai", "responses"].includes(profile.format)) {
+		return failed(
+			following
+				? `当前对话服务商（${profile.name}）的接口格式不能直接出图，请在绘图里改选「专门出图网站」。`
+				: `${profile.name} 的接口格式不能画图，画图要选 OpenAI 兼容或 OpenAI Responses 格式的服务商。`,
+		);
+	}
 	const baseURL = normalizeRelayURL(profile.url);
 	if (!baseURL) return failed(`${profile.name} 的地址没填，或不是以 http:// 或 https:// 开头。`);
 	const model = (args.ImageModel ?? "").trim();

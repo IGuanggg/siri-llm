@@ -275,7 +275,7 @@ test("删除已经保存的：只改草稿，点「放弃」能恢复，点「�
 	panel.type(panel.input(CARD, "接口地址"), up.url);
 	panel.type(panel.input(CARD, "模型"), "m1");
 	panel.type(panel.input(CARD, "密钥"), "sk-delete-me-0123456789");
-	panel.choose(panel.select("绘图", "服务商"), optionValue(panel.select("绘图", "服务商"), "OpenAI 兼容"));
+	panel.choose(panel.select("绘图", "出图方式"), optionValue(panel.select("绘图", "出图方式"), "OpenAI 兼容"));
 	panel.button("保存").click();
 	await panel.settle();
 	const id = savedId();
@@ -285,13 +285,13 @@ test("删除已经保存的：只改草稿，点「放弃」能恢复，点「�
 	panel.answer("删除");
 	await panel.settle();
 	assert.equal(panel.value(CARD, "服务商"), "默认接口");
-	assert.equal(panel.value("绘图", "服务商"), "不画图");
+	assert.equal(panel.value("绘图", "出图方式"), "不出图");
 	assert.equal(panel.barCount(), "3 项未保存", "编号清单、选用的服务商、绘图服务商");
 	assert.equal(readSettings().CustomIds, id, "还没保存，原来的还在");
 
 	panel.button("放弃").click();
 	assert.equal(panel.value(CARD, "服务商"), "OpenAI 兼容", "放弃就恢复了");
-	assert.equal(panel.value("绘图", "服务商"), "OpenAI 兼容");
+	assert.equal(panel.value("绘图", "出图方式"), "OpenAI 兼容");
 
 	panel.cardButton(CARD, "删除这个服务商").click();
 	panel.answer("删除");
@@ -354,17 +354,59 @@ test("多份自定义服务商：各改各的、互不影响；换页再回来�
 	assert.equal(panel.app.querySelector(".sub").textContent, "我的 OpenRouter · model-a");
 });
 
-test("绘图：OpenAI 兼容和 Responses 格式的自定义服务商能选来画图，Claude 格式和 Azure 的不能", async () => {
+test("绘图：下拉固定提供「不出图」「跟随对话模型」「专门出图网站」与「+ 添加专门出图网站……」；自定义站中只有 OpenAI 兼容和 Responses 能选来画图", async () => {
 	const panel = await openPanel({ args: READY });
 	panel.go("模型");
 	for (const name of ["OpenAI 兼容", "Claude 格式", "Azure OpenAI", "OpenAI Responses"]) await addFrom(panel, name);
 	assert.deepEqual(
-		panel.select("绘图", "服务商").children.map(option => option.textContent),
-		["不画图", "默认接口", "单独接口", "OpenAI 兼容", "OpenAI Responses"],
+		panel.select("绘图", "出图方式").children.map(option => option.textContent),
+		["不出图", "跟随对话模型", "专门出图网站", "OpenAI 兼容", "OpenAI Responses", "+ 添加专门出图网站……"],
 	);
 });
 
-test("用自定义服务商画图：和对话是同一份时共用密钥；「画一张试试」发到它的地址，带它的请求头", async t => {
+test("绘图里「+ 添加专门出图网站……」：可独立改名、填地址密钥并出图，不混进对话下拉框，可在绘图卡片内直接删除", async t => {
+	const up = await startFakeProvider({
+		other: () => ({ body: { data: [{ id: "flux-schnell" }, { id: "sdxl-turbo" }] } }),
+		image: () => ({ body: { data: [{ b64_json: bytesToBase64(fakePng(64, 64, 120)) }] } }),
+	});
+	t.after(() => up.close());
+	const panel = await openPanel({ args: READY });
+	panel.go("模型");
+	panel.choose(panel.select("绘图", "出图方式"), "__add_image__");
+	assert.equal(panel.sheet().querySelector("strong").textContent, "添加专门出图网站");
+	const tplNames = panel.sheet().findAll(el => el.hasClass("tpl")).map(el => el.querySelector(".l1").textContent);
+	assert.ok(tplNames.includes("专门出图网站（自定义地址）"));
+	assert.ok(!tplNames.includes("Claude 格式") && !tplNames.includes("Azure OpenAI"), "不能出图的格式不出现在出图模板里");
+	panel.sheet().findAll(el => el.hasClass("tpl")).find(el => el.querySelector(".l1").textContent === "专门出图网站（自定义地址）").click();
+
+	assert.equal(panel.value(CARD, "服务商"), "默认接口", "添加专门出图网站不影响对话服务商");
+	assert.deepEqual(
+		panel.select(CARD, "服务商").children.map(o => o.textContent),
+		["默认接口", "+ 添加服务商……"],
+		"专门出图网站不混进对话服务商下拉框",
+	);
+	assert.deepEqual(panel.labels("绘图"), ["出图方式", "名称", "接口地址", "密钥", "模型"]);
+	panel.type(panel.input("绘图", "名称"), "我的出图站");
+	assert.equal(panel.value("绘图", "出图方式"), "我的出图站");
+	panel.type(panel.input("绘图", "接口地址"), up.url);
+	panel.type(panel.input("绘图", "密钥"), "sk-img-only");
+	panel.input("绘图", "密钥").dispatch("blur");
+	await panel.settle();
+	assert.equal(panel.value("绘图", "模型"), "flux-schnell");
+
+	panel.button("画一张试试").click();
+	await panel.settle();
+	const drawReq = up.requests.find(r => r.url.endsWith("/images/generations"));
+	assert.equal(drawReq.headers.authorization, "Bearer sk-img-only");
+	assert.equal(drawReq.body.model, "flux-schnell");
+
+	panel.cardButton("绘图", "删除这个出图网站").click();
+	panel.answer("删除");
+	await panel.settle();
+	assert.equal(panel.value("绘图", "出图方式"), "不出图");
+});
+
+test("用自定义服务商画图：选「跟随对话模型」自动复用当前对话站点与请求头；「画一张试试」发到它的地址", async t => {
 	const up = await startFakeProvider({ image: () => ({ body: { data: [{ b64_json: bytesToBase64(fakePng(64, 48, 100)) }] } }) });
 	t.after(() => up.close());
 	const panel = await openPanel({ args: READY });
@@ -375,9 +417,10 @@ test("用自定义服务商画图：和对话是同一份时共用密钥；「�
 	panel.type(panel.input(CARD, "密钥"), "sk-draw-1");
 	panel.row(CARD, "高级选项").click();
 	panel.type(panel.areaOf(CARD, "额外请求头"), "X-A: 1");
-	panel.choose(panel.select("绘图", "服务商"), optionValue(panel.select("绘图", "服务商"), "OpenAI 兼容"));
-	assert.deepEqual(panel.labels("绘图"), ["服务商", "模型"], "和对话是同一份，不用再填一遍地址和密钥");
-	assert.match(panel.section("绘图").querySelector(".foot").textContent, /和对话共用同一个接口地址与密钥/);
+	panel.choose(panel.select("绘图", "出图方式"), "follow");
+	assert.deepEqual(panel.labels("绘图"), ["出图方式", "当前跟随", "模型"], "跟随对话模型时展示当前跟随目标，不用重填地址和密钥");
+	assert.match(panel.value("绘图", "当前跟随"), /^OpenAI 兼容/);
+	assert.match(panel.section("绘图").querySelector(".foot").textContent, /跟随当前「对话模型」的接口地址与密钥/);
 	assert.equal(panel.input("绘图", "模型").attrs.placeholder, "留空自动获取或手填");
 
 	panel.type(panel.input("绘图", "模型"), "img-1");
@@ -437,7 +480,7 @@ test("选择模型：只列出了不是对话的模型时，也提示可以展�
 	assert.match(panel.sheet().textContent, /显示另外 2 个/);
 	panel.button("取消").click();
 
-	panel.choose(panel.select("绘图", "服务商"), optionValue(panel.select("绘图", "服务商"), "OpenAI 兼容"));
+	panel.choose(panel.select("绘图", "出图方式"), optionValue(panel.select("绘图", "出图方式"), "OpenAI 兼容"));
 	panel.cardButton("绘图", "选择").click();
 	await panel.settle();
 	assert.deepEqual(panel.sheetItems(), ["gpt-image-1", "text-embedding-3-small"], "绘图模型一个都不藏");

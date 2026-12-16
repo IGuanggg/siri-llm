@@ -6,17 +6,17 @@
 #!loon_version=3.5.1(978)
 #!homepage=https://github.com/IGuanggg/siri-llm
 #!icon=https://raw.githubusercontent.com/IGuanggg/siri-llm/main/docs/icon.png
-#!date=2026-12-16 17:16:05
+#!date=2026-12-16 19:28:15
 
 [Argument]
 RelayURL = input,"",tag=[对话] 接口地址（Base URL）,desc=填你的接口前缀（写到 /v1 为止），例如 https://example.com/v1。只写域名时会自动补上 /v1。
 RelayKey = input,"",tag=[对话] 密钥（API Key）,desc=填好地址和密钥后会自动获取网站上的模型；自建免密钥服务可以留空。
 RelayFormat = select,"openai","anthropic","responses",tag=[对话] 接口格式,desc=openai: OpenAI 兼容（绝大多数中转）；anthropic: Claude 格式（/messages）；responses: OpenAI Responses（/responses）；不确定就保持 openai。
 RelayModel = input,"",tag=[对话] 模型名称（可留空自动获取）,desc=留空会自动从网站 /models 获取可用模型；也可在设置面板（iOS 设置 > 千问 > 反馈与申诉）里点选切换。
-ImageProvider = select,"off","relay","separate",tag=[画图] 接口方式,desc=off: 关闭（不画图）；relay: 和对话共用接口与密钥；separate: 使用下方单独的画图接口与密钥；开启后，对话模型需要支持工具调用。
-ImageURL = input,"",tag=[画图] 单独接口地址（Base URL）,desc=仅选 separate（单独接口）时填写；写到 /v1 为止，只写域名会自动补上 /v1。
-ImageKey = input,"",tag=[画图] 单独密钥（API Key）,desc=仅选 separate（单独接口）时填写；自建免密钥服务可以留空。
-ImageModel = input,"",tag=[画图] 模型名称,desc=启用画图后填写；也可在设置面板里自动获取并选择。
+ImageProvider = select,"off","follow","separate",tag=[画图] 出图方式,desc=off: 不出图（关闭）；follow: 跟随对话模型（共用当前对话的接口与密钥）；separate: 专门出图网站（使用下方单独的地址与密钥）；开启后，对话模型需要支持工具调用。
+ImageURL = input,"",tag=[画图] 专门出图网站地址（Base URL）,desc=仅选 separate（专门出图网站）时填写；写到 /v1 为止，只写域名会自动补上 /v1。
+ImageKey = input,"",tag=[画图] 专门出图网站密钥（API Key）,desc=仅选 separate（专门出图网站）时填写；自建免密钥服务可以留空。
+ImageModel = input,"",tag=[画图] 模型名称,desc=启用出图后填写；也可在设置面板里自动获取并选择。
 EnableChat = select,"1","0",tag=[接管] Siri 对话,desc=1: 用你的模型回答（默认）；0: 原样交给千问
 EnableCompose = select,"1","0",tag=[接管] 写作工具里的「撰写」,desc=1: 用你的模型来写（默认）；0: 原样交给千问
 EnableVision = select,"1","0",tag=[接管] 视觉智能（相机识图）,desc=1: 用你的模型识图（默认），模型必须能识图；0: 原样交给千问

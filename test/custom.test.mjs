@@ -72,13 +72,13 @@ test("parseBody：留空表示没有；要是 JSON 对象；数组、数字、�
 
 test("readCustom：没填的项用默认值；格式、识图、长度字段认不得就退回默认；密钥开头多的 Bearer 去掉；请求头和请求体坏了当作没有", () => {
 	const blank = readCustom({}, "ab12cd");
-	assert.deepEqual(blank, { id: "ab12cd", exists: false, name: "未命名服务商", format: "openai", url: "", key: "", model: "", vision: "auto", userAgent: "", headers: {}, body: {}, tokensField: "" });
+	assert.deepEqual(blank, { id: "ab12cd", exists: false, name: "未命名服务商", format: "openai", url: "", key: "", model: "", vision: "auto", userAgent: "", headers: {}, body: {}, tokensField: "", role: "chat" });
 
 	const full = readCustom(
-		profile({ Name: " 我的中转 ", Format: "responses", URL: " https://x.test/v1 ", Key: "Bearer sk-1", Model: "m1", Vision: "no", UserAgent: "Claude-Code/1.0", Headers: "X-A: 1", Body: '{"a":1}', TokensField: "max_completion_tokens" }),
+		profile({ Name: " 我的中转 ", Format: "responses", URL: " https://x.test/v1 ", Key: "Bearer sk-1", Model: "m1", Vision: "no", UserAgent: "Claude-Code/1.0", Headers: "X-A: 1", Body: '{"a":1}', TokensField: "max_completion_tokens", Role: "image" }),
 		"ab12cd",
 	);
-	assert.deepEqual(full, { id: "ab12cd", exists: true, name: "我的中转", format: "responses", url: "https://x.test/v1", key: "sk-1", model: "m1", vision: "no", userAgent: "Claude-Code/1.0", headers: { "X-A": "1" }, body: { a: 1 }, tokensField: "max_completion_tokens" });
+	assert.deepEqual(full, { id: "ab12cd", exists: true, name: "我的中转", format: "responses", url: "https://x.test/v1", key: "sk-1", model: "m1", vision: "no", userAgent: "Claude-Code/1.0", headers: { "X-A": "1" }, body: { a: 1 }, tokensField: "max_completion_tokens", role: "image" });
 
 	const odd = readCustom(profile({ Format: "gemini", Vision: "maybe", TokensField: "max_foo", Headers: "坏掉", Body: "{坏掉}" }), "ab12cd");
 	assert.deepEqual([odd.format, odd.vision, odd.tokensField, odd.headers, odd.body], ["openai", "auto", "", {}, {}]);

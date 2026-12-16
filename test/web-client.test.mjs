@@ -69,7 +69,7 @@ test("概览：顶部卡片是服务商、模型、状态徽章、接口地址�
 	assert.equal(panel.heroValue("接口地址"), "https://api.example.com/v1");
 	assert.equal(panel.heroValue("密钥"), "已填写 sk-a…ijkl");
 	assert.equal(panel.heroValue("设置页账号名"), "gpt-5");
-	assert.equal(panel.heroValue("绘图"), "未启用");
+	assert.equal(panel.heroValue("绘图"), "不出图");
 	assert.equal(panel.hasHeroRow("余额"), false);
 	assert.equal(panel.hasHeroRow("最近测试"), false, "还没测过");
 	assert.deepEqual(panel.pill(), { text: "运行中", tone: "good" });
@@ -496,7 +496,7 @@ test("选择模型：出错时显示原因；点「取消」或点遮罩收起�
 	assert.equal(panel.sheet(), null);
 });
 
-test("绘图：没选服务商时只有一行；选了默认接口共用地址和密钥；选不同自定义站时显示它的地址和密钥", async () => {
+test("绘图：不出图时只有一行；选跟随对话模型复用当前对话接口；选专门出图网站或不同自定义站时显示它的地址和密钥", async () => {
 	const panel = await openPanel({
 		args: {
 			RelayURL: "http://127.0.0.1:1/v1",
@@ -509,31 +509,32 @@ test("绘图：没选服务商时只有一行；选了默认接口共用地址�
 			Custom_img001_Key: "sk-img-abcdefghijkl",
 		},
 	});
-	assert.deepEqual(panel.labels("绘图"), ["服务商"]);
-	assert.equal(panel.value("绘图", "服务商"), "不画图");
+	assert.deepEqual(panel.labels("绘图"), ["出图方式"]);
+	assert.equal(panel.value("绘图", "出图方式"), "不出图");
 	assert.deepEqual(
-		panel.select("绘图", "服务商").children.map(option => option.textContent),
-		["不画图", "默认接口", "单独接口", "绘图站"],
+		panel.select("绘图", "出图方式").children.map(option => option.textContent),
+		["不出图", "跟随对话模型", "专门出图网站", "绘图站", "+ 添加专门出图网站……"],
 	);
 
-	panel.choose(panel.select("绘图", "服务商"), "relay");
-	assert.deepEqual(panel.labels("绘图"), ["服务商", "模型"]);
-	assert.match(panel.section("绘图").querySelector(".foot").textContent, /和对话共用同一个接口地址与密钥/);
+	panel.choose(panel.select("绘图", "出图方式"), "follow");
+	assert.deepEqual(panel.labels("绘图"), ["出图方式", "当前跟随", "模型"]);
+	assert.match(panel.value("绘图", "当前跟随"), /^默认接口/);
+	assert.match(panel.section("绘图").querySelector(".foot").textContent, /跟随当前「对话模型」的接口地址与密钥/);
 	assert.equal(panel.hasButton("画一张试试"), true);
 
-	panel.choose(panel.select("绘图", "服务商"), "separate");
-	assert.deepEqual(panel.labels("绘图"), ["服务商", "接口地址", "密钥", "模型"]);
-	assert.match(panel.section("绘图").querySelector(".foot").textContent, /使用下方单独配置的接口地址与密钥/);
+	panel.choose(panel.select("绘图", "出图方式"), "separate");
+	assert.deepEqual(panel.labels("绘图"), ["出图方式", "接口地址", "密钥", "模型"]);
+	assert.match(panel.section("绘图").querySelector(".foot").textContent, /使用下方单独配置的出图网站地址与密钥/);
 
-	panel.choose(panel.select("绘图", "服务商"), "custom:img001");
-	assert.deepEqual(panel.labels("绘图"), ["服务商", "接口地址", "密钥", "模型"]);
+	panel.choose(panel.select("绘图", "出图方式"), "custom:img001");
+	assert.deepEqual(panel.labels("绘图"), ["出图方式", "接口地址", "密钥", "模型"]);
 	assert.equal(panel.input("绘图", "接口地址").value, "https://img.example.com/v1");
 	assert.equal(panel.input("绘图", "密钥").attrs.placeholder, "已填写 sk-i…ijkl");
 	assert.ok(!panel.section("绘图").querySelector(".foot").textContent.includes("共用同一个"));
 	assert.equal(panel.hasButton("清除密钥"), true, "绘图站的密钥已保存，可以在这里清除");
 
-	panel.choose(panel.select("绘图", "服务商"), "");
-	assert.deepEqual(panel.labels("绘图"), ["服务商"]);
+	panel.choose(panel.select("绘图", "出图方式"), "");
+	assert.deepEqual(panel.labels("绘图"), ["出图方式"]);
 	panel.go("概览");
 });
 
@@ -549,7 +550,7 @@ test("绘图单独接口：填好独立的地址和密钥后自动获取网站�
 		await imgUp.close();
 	});
 	const panel = await openPanel({ args: { RelayURL: `${chatUp.url}/v1`, RelayModel: "m1" } });
-	panel.choose(panel.select("绘图", "服务商"), "separate");
+	panel.choose(panel.select("绘图", "出图方式"), "separate");
 	panel.type(panel.input("绘图", "接口地址"), imgUp.url);
 	panel.type(panel.input("绘图", "密钥"), "sk-separate-img-key");
 	panel.input("绘图", "密钥").dispatch("blur");
@@ -659,7 +660,7 @@ test("Siri 对话提示词：选了绘图服务商，内置提示词就换成带
 	const panel = await openPanel({ args: READY });
 	panel.expand("Siri 对话提示词");
 	assert.equal(panel.area("Siri 对话提示词").value, defaultSystemPrompt(false));
-	panel.choose(panel.select("绘图", "服务商"), "relay");
+	panel.choose(panel.select("绘图", "出图方式"), "follow");
 	panel.go("提示词");
 	assert.equal(panel.area("Siri 对话提示词").value, defaultSystemPrompt(true));
 	assert.match(panel.area("Siri 对话提示词").value, /generate_image/);
