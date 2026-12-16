@@ -305,3 +305,18 @@ test("请求脚本（打包后）：写作工具的「撰写」请求按 {body, 
 	assert.equal(JSON.parse(surge.store.get("SiriLLM")).last.feature, "compose");
 	assert.ok(up.requests[0].body.messages[0].content.includes("另起一行只写 @@@"), "模型拿到了输出格式的要求");
 });
+
+test("Surge（打包后）：模块参数只填中转地址和密钥（模型留空）时，请求脚本与面板脚本均自动获取模型", async t => {
+	const up = await startFakeProvider({
+		chat: req => ({ body: openaiReply(`Surge自动=${req.body.model}`) }),
+		other: () => ({ body: { data: [{ id: "surge-auto-model" }, { id: "surge-second" }] } }),
+	});
+	t.after(() => up.close());
+	const surge = createSurge();
+	const argument = argString({ Provider: "relay", RelayURL: up.url, RelayKey: "sk-surge", RelayModel: "" });
+	const panel = await runBundle("SiriLLM.panel.js", { surge, argument, trigger: "auto-interval" });
+	assert.match(panel.content, /对话 {2}中转 · surge-auto-model/);
+	assert.match(panel.content, /模型 {2}自动获取 · 共 2 个/);
+	const out = await runBundle("SiriLLM.request.js", { surge, body: ask, argument });
+	assert.equal(joinDeltas(parseFrames(out.response.body)).json.content, "Surge自动=surge-auto-model");
+});

@@ -11,7 +11,8 @@ import { renderLoon, renderModule, renderQuanX, renderStash, renderStashStandalo
  * 并且彼此对得上：拦截地址、主机名、超时、参数、脚本文件名。
  */
 const BASE = "https://raw.example.com/me/repo/main/dist";
-const ICON = "https://raw.githubusercontent.com/githubdulong/Script/master/BabyBackup/icons/siri-llm.png";
+const ICON = "https://raw.example.com/me/repo/main/docs/icon.png";
+const REPO_ICON = "https://raw.githubusercontent.com/IGuanggg/siri-llm/main/docs/icon.png";
 const options = { version: "1.2.3", date: "2026-11-05 03:12:00", scriptBase: BASE };
 const files = { Surge: renderModule(options), Loon: renderLoon(options), "Quantumult X": renderQuanX(options), Stash: renderStash(options) };
 const HOSTS = [SIRI_HOST, OAUTH_HOST, IMAGE_HOST];
@@ -281,7 +282,7 @@ test("Stash 单文件离线覆写：五个脚本全部用 payload 内嵌，不�
 	const bundles = Object.fromEntries(Object.keys(bundleOptions.entryPoints).map(name => [`${name}.js`, `"use strict";console.log("${name}");\n`]));
 	const standalone = renderStashStandalone({ version: "1.2.3", date: "2026-11-05 03:12:00", bundles });
 	assert.ok(standalone.includes("arguments-version: 1"));
-	assert.ok(standalone.includes(`icon: '${ICON}'`));
+	assert.ok(standalone.includes(`icon: '${REPO_ICON}'`));
 	assert.ok(!standalone.includes("    url: SiriLLM."));
 	for (const name of [...HOOKS, "panel"]) {
 		assert.ok(standalone.includes(`  SiriLLM.${name}:\n    interval: 86400\n    payload: |\n      "use strict";console.log("SiriLLM.${name}");`), name);

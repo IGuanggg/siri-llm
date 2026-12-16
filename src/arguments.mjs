@@ -32,7 +32,7 @@ export const ARGUMENTS = [
 	{ name: "RelayURL", value: "", desc: ["[中转] 地址（Base URL）", "写到 /v1 为止，例如 https://example.com/v1。", "只写域名时会自动补上 /v1。"] },
 	{ name: "RelayKey", value: "", desc: ["[中转] 密钥（API Key）", "填好地址和密钥后会自动获取网站上的模型；自己搭的免密钥中转可以留空。"] },
 	{ name: "RelayFormat", value: "openai", options: ["openai", "anthropic"], desc: ["[中转] 接口格式", "    ├ openai: OpenAI 格式（绝大多数中转）", "    └ anthropic: Claude 格式", "不确定就保持 openai。"] },
-	{ name: "RelayModel", value: "", desc: ["[中转] 模型名称（可留空自动获取）", "留空会自动从网站 /models 获取可用模型；也可点首页磁贴打开设置面板点选。"] },
+	{ name: "RelayModel", value: "", desc: ["[中转] 模型名称（可留空自动获取）", "留空会自动从网站 /models 获取可用模型；也可在设置面板（iOS 设置 > 千问 > 反馈与申诉）里点选切换。"] },
 	...["grok", "claude", "openai", "gemini", "deepseek"].flatMap(official),
 	{
 		name: "ImageProvider",

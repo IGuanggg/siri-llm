@@ -3,8 +3,8 @@ import { ENTRY_PATH, IMAGE_HOST, OAUTH_HOST, PATTERNS, SIRI_HOST } from "./const
 
 const NAME = "Siri 大模型";
 const AUTHOR = "baby";
-const HOMEPAGE = "https://github.com/githubdulong/Script/tree/master/BabyBackup/siri-llm";
-const ICON = "https://raw.githubusercontent.com/githubdulong/Script/master/BabyBackup/icons/siri-llm.png";
+const HOMEPAGE = "https://github.com/IGuanggg/siri-llm";
+const ICON = "https://raw.githubusercontent.com/IGuanggg/siri-llm/main/docs/icon.png";
 const HOSTS = [SIRI_HOST, OAUTH_HOST, IMAGE_HOST];
 /** iOS 设置里「千问 > 反馈与申诉」打开的地址，会直接跳到设置面板（Stash 磁贴点一下就到） */
 const ENTRY_URL = `https://${OAUTH_HOST}${ENTRY_PATH}`;
@@ -28,7 +28,7 @@ const scriptUrl = scriptBase => name => {
 };
 
 /** 图标地址：脚本前缀末尾的 /dist 换成 /docs/icon.png；前缀不是这个形状（或没给）就没有图标 */
-const iconUrl = scriptBase => (/\/dist\/*$/.test(scriptBase) ? ICON : "");
+const iconUrl = scriptBase => (/\/dist\/*$/.test(scriptBase) ? scriptBase.replace(/\/dist\/*$/, "/docs/icon.png") : "");
 
 /**
  * 生成 Surge 模块（.sgmodule）的文本。
@@ -48,7 +48,7 @@ export function renderModule({ version, date, scriptBase = "" }) {
 	});
 	return [
 		`#!name = ${NAME}`,
-		`#!desc = ${WHAT}\\n${MODELS}\\n密钥和模型名可以在模块参数里填，也可以在设置面板里改：iOS 设置 > 千问 > 反馈与申诉。\\n状态看 Surge 的面板。`,
+		`#!desc = ${WHAT}\\n${MODELS}\\n在模块参数里填好 Base URL 和密钥后可自动获取模型，也可以在设置面板里点选：iOS 设置 > 千问 > 反馈与申诉。\\n状态看 Surge 的面板。`,
 		`#!author = ${AUTHOR}`,
 		"#!category = AI",
 		`#!date = ${date}`,
@@ -98,7 +98,7 @@ export function renderLoon({ date, scriptBase = "" }) {
 	});
 	return [
 		`#!name=${NAME}`,
-		`#!desc=${WHAT}${MODELS}密钥和模型名可以在插件参数里填，也可以在设置面板里改：iOS 设置 > 千问 > 反馈与申诉。`,
+		`#!desc=${WHAT}${MODELS}在插件参数里填好 Base URL 和密钥后可自动获取模型，也可以在设置面板里点选：iOS 设置 > 千问 > 反馈与申诉。`,
 		`#!author=${AUTHOR}`,
 		"#!tag=AI",
 		"#!system=ios",

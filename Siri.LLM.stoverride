@@ -1,8 +1,8 @@
 name: 'Siri 大模型'
 desc: '把 Siri 的通用问答和画图改成用你自己的大模型，写作工具和视觉智能也一并接管，每一项都能单独开关。支持中转（填好 Base URL 和密钥后自动获取模型）、自定义服务商，以及 Grok / Claude / ChatGPT / Gemini / DeepSeek。在覆写参数里填好 Base URL 和密钥后可自动获取模型，也可点首页磁贴或前往 iOS 设置 > 千问 > 反馈与申诉 打开设置面板点选模型。'
 author: 'baby'
-homepage: 'https://github.com/githubdulong/Script/tree/master/BabyBackup/siri-llm'
-icon: 'https://raw.githubusercontent.com/githubdulong/Script/master/BabyBackup/icons/siri-llm.png'
+homepage: 'https://github.com/IGuanggg/siri-llm'
+icon: 'https://raw.githubusercontent.com/IGuanggg/siri-llm/main/docs/icon.png'
 category: 'AI'
 date: '2026-12-16'
 version: '1.6.2'
@@ -47,7 +47,7 @@ arguments:
   RelayModel:
     type: input
     title: '[中转] 模型名称（可留空自动获取）'
-    description: '留空会自动从网站 /models 获取可用模型；也可点首页磁贴打开设置面板点选。'
+    description: '留空会自动从网站 /models 获取可用模型；也可在设置面板（iOS 设置 > 千问 > 反馈与申诉）里点选切换。'
   GrokKey:
     type: input
     title: '[Grok] 密钥'

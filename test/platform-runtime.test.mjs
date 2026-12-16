@@ -328,3 +328,20 @@ test("Stash：覆写参数只填 Base URL 和密钥（模型留空）时，请�
 	const account = await run(stash, "SiriLLM.account.js", { url: `https://${OAUTH_HOST}/gateway/oauth2/me`, method: "GET", argument });
 	assert.equal(JSON.parse(account.response.body).name, "my-site-chat-model");
 });
+
+test("Loon / Quantumult X：中转只填 Base URL 和密钥（模型留空）时同样自动获取模型并完成对话", async t => {
+	const up = await startFakeProvider({
+		chat: req => ({ body: openaiReply(`自动模型=${req.body.model}`) }),
+		other: () => ({ body: { data: [{ id: "auto-chat-x" }] } }),
+	});
+	t.after(() => up.close());
+
+	const loon = createLoon();
+	const loonOut = await run(loon, "SiriLLM.request.js", { body: ask, argument: { Provider: "relay", RelayURL: up.url, RelayKey: "sk-loon", RelayModel: "" } });
+	assert.equal(joinDeltas(parseFrames(loonOut.response.body)).json.content, "自动模型=auto-chat-x");
+
+	const qx = createQuantumultX();
+	saveSettings(qx, { Provider: "relay", RelayURL: up.url, RelayKey: "sk-qx", RelayModel: "" });
+	const qxOut = await run(qx, "SiriLLM.request.js", { body: ask });
+	assert.equal(joinDeltas(parseFrames(qxOut.body)).json.content, "自动模型=auto-chat-x");
+});
