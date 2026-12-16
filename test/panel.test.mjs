@@ -5,7 +5,7 @@ import { resolveConfig } from "../src/config.mjs";
 import { describeEntry, describeLast, describeTest, describeTotal, renderPanel, runPanel } from "../src/panel.mjs";
 import { argString, startFakeProvider } from "./helpers.mjs";
 
-const GOOD = resolveConfig({ Provider: "grok", GrokKey: "xai-abcdefghijkl" });
+const GOOD = resolveConfig({ RelayURL: "https://api.example.com/v1", RelayKey: "sk-abcdefghijkl", RelayModel: "gpt-5" });
 const T = new Date("2026-11-05T03:12:00").getTime();
 const rows = panel => panel.content.split("\n");
 
@@ -13,125 +13,111 @@ test("renderPanel：还没有任何记录", () => {
 	const panel = renderPanel(GOOD, {});
 	assert.equal(panel.title, "Siri 大模型");
 	assert.equal(panel.style, "info");
-	assert.deepEqual(rows(panel), ["对话  Grok · grok-4.7", "密钥  xai-…ijkl", "绘图  未启用", "最近  还没收到过 Siri 请求", "测试  点刷新按钮试一下"]);
+	assert.deepEqual(rows(panel), ["对话  默认接口 · gpt-5", "密钥  sk-a…ijkl", "绘图  未启用", "最近  还没收到过 Siri 请求", "测试  点刷新按钮试一下"]);
 });
 
 test("renderPanel：每一行都是「两个字的标签 + 两个空格 + 内容」，内容自然对齐", () => {
 	const full = renderPanel(
-		resolveConfig({ Provider: "grok", GrokKey: "xai-abcdefghijkl", ImageProvider: "grok" }),
-		{ last: { ok: true, kind: "text", t: T, ms: 2345, chars: 168, provider: "grok" }, test: { ok: true, t: T, ms: 900, provider: "grok", model: "grok-4.7" }, ok: 3, fail: 1 },
+		resolveConfig({ RelayURL: "https://api.example.com/v1", RelayKey: "sk-abcdefghijkl", RelayModel: "gpt-5", ImageProvider: "relay", ImageModel: "flux" }),
+		{ last: { ok: true, kind: "text", t: T, ms: 2345, chars: 168, provider: "relay" }, test: { ok: true, t: T, ms: 900, provider: "relay", model: "gpt-5" }, ok: 3, fail: 1 },
 		"¥110.00",
 	);
 	assert.equal(rows(full).length, 7);
-	for (const line of [...rows(full), ...rows(renderPanel(resolveConfig({ Provider: "grok" }), {}))]) assert.match(line, /^\p{Script=Han}{2} {2}\S/u, line);
+	for (const line of [...rows(full), ...rows(renderPanel(resolveConfig({}), {}))]) assert.match(line, /^\p{Script=Han}{2} {2}\S/u, line);
 });
 
 test("renderPanel：有余额就显示，位置在密钥后面", () => {
-	assert.deepEqual(rows(renderPanel(GOOD, {}, "¥110.00")).slice(0, 4), ["对话  Grok · grok-4.7", "密钥  xai-…ijkl", "余额  ¥110.00", "绘图  未启用"]);
+	assert.deepEqual(rows(renderPanel(GOOD, {}, "¥110.00")).slice(0, 4), ["对话  默认接口 · gpt-5", "密钥  sk-a…ijkl", "余额  ¥110.00", "绘图  未启用"]);
 });
 
 test("renderPanel：最近一次成功（对话 / 绘图）、失败，以及累计次数和颜色", () => {
-	const ok = renderPanel(GOOD, { last: { ok: true, kind: "text", t: T, ms: 2345, chars: 168, provider: "grok" }, ok: 12, fail: 1 });
+	const ok = renderPanel(GOOD, { last: { ok: true, kind: "text", t: T, ms: 2345, chars: 168, provider: "relay" }, ok: 12, fail: 1 });
 	assert.equal(ok.style, "good");
 	assert.equal(rows(ok)[3], "最近  成功 · 11-05 03:12 · 2.3 秒 · 168 字");
 	assert.equal(rows(ok).at(-1), "累计  成功 12 次 · 失败 1 次");
 
-	const draw = renderPanel(GOOD, { last: { ok: true, kind: "image", t: T, ms: 14_200, chars: 12, provider: "grok" }, ok: 1 });
+	const draw = renderPanel(GOOD, { last: { ok: true, kind: "image", t: T, ms: 14_200, chars: 12, provider: "relay" }, ok: 1 });
 	assert.equal(rows(draw)[3], "最近  成功 · 11-05 03:12 · 14.2 秒 · 绘图");
 
-	const bad = renderPanel(GOOD, { last: { ok: false, kind: "text", t: T, ms: 800, chars: 0, error: "上游返回 401：密钥无效", provider: "grok" }, ok: 0, fail: 1 });
+	const bad = renderPanel(GOOD, { last: { ok: false, kind: "text", t: T, ms: 800, chars: 0, error: "上游返回 401：密钥无效", provider: "relay" }, ok: 0, fail: 1 });
 	assert.equal(bad.style, "alert");
 	assert.equal(rows(bad)[3], "最近  失败 · 11-05 03:12 · 0.8 秒 · 上游返回 401：密钥无效");
 });
 
 test("renderPanel：颜色跟最新的一条走；测试结果只对当时的服务商和模型有效", () => {
-	const last = { ok: false, kind: "text", t: T, ms: 1, chars: 0, provider: "grok", error: "x" };
-	const test = { ok: true, t: T + 60_000, ms: 1200, provider: "grok", model: "grok-4.7" };
+	const last = { ok: false, kind: "text", t: T, ms: 1, chars: 0, provider: "relay", error: "x" };
+	const test = { ok: true, t: T + 60_000, ms: 1200, provider: "relay", model: "gpt-5" };
 	assert.equal(renderPanel(GOOD, { last, test }).style, "good", "测试比失败的请求新，说明已经修好");
 	assert.equal(rows(renderPanel(GOOD, { last, test })).at(-1), "测试  成功 · 11-05 03:13 · 1.2 秒");
 	assert.equal(rows(renderPanel(GOOD, { test: { ...test, ok: false, error: "超时" } })).at(-1), "测试  失败 · 11-05 03:13 · 1.2 秒 · 超时");
 
-	const other = resolveConfig({ Provider: "grok", GrokKey: "xai-abcdefghijkl", GrokModel: "grok-3" });
+	const other = resolveConfig({ RelayURL: "https://api.example.com/v1", RelayKey: "sk-abcdefghijkl", RelayModel: "gpt-4o" });
 	assert.equal(rows(renderPanel(other, { test })).at(-1), "测试  点刷新按钮试一下");
 	// 最近一次请求用的是别的服务商时，要标出来
-	assert.match(rows(renderPanel(GOOD, { last: { ...last, ok: true, chars: 5, provider: "claude", label: "Claude" } }))[3], /5 字 · Claude$/);
+	assert.match(rows(renderPanel(GOOD, { last: { ...last, ok: true, chars: 5, provider: "custom:ab12cd", label: "我的中转" } }))[3], /5 字 · 我的中转$/);
 });
 
 test("renderPanel：配置不对时显示原因，颜色是 error，不显示测试行", () => {
-	const panel = renderPanel(resolveConfig({ Provider: "grok" }), {});
+	const panel = renderPanel(resolveConfig({}), {});
 	assert.equal(panel.style, "error");
-	assert.deepEqual(rows(panel), ["对话  Grok · grok-4.7", "提示  Grok 的密钥（GrokKey）没填。", "最近  还没收到过 Siri 请求"]);
+	assert.deepEqual(rows(panel), ["对话  默认接口 · ", "提示  接口地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。", "最近  还没收到过 Siri 请求"]);
 	assert.equal(rows(renderPanel(resolveConfig({ Provider: "bard" }), {}))[0], "对话  还没选好服务商");
 });
 
 test("renderPanel：自己搭的中转没填密钥时有说明", () => {
-	const cfg = resolveConfig({ Provider: "relay", RelayURL: "https://a.com", RelayModel: "m" });
+	const cfg = resolveConfig({ RelayURL: "https://a.com", RelayModel: "m" });
 	assert.equal(rows(renderPanel(cfg, {}))[1], "密钥  未填（自己搭的中转可以不填）");
 });
 
 test("renderPanel：绘图一行：已配好显示服务商和模型，没配好说明原因", () => {
-	assert.equal(rows(renderPanel(resolveConfig({ Provider: "grok", GrokKey: "xai-abcdefghijkl", ImageProvider: "grok" }), {}))[2], "绘图  Grok · grok-imagine-image-2.0");
-	assert.equal(rows(renderPanel(resolveConfig({ Provider: "grok", GrokKey: "xai-abcdefghijkl", ImageProvider: "openai" }), {}))[2], "绘图  配置有误：ChatGPT 的密钥（OpenAIKey）没填，画图要用它。");
+	assert.equal(rows(renderPanel(resolveConfig({ RelayURL: "https://a.com/v1", RelayKey: "sk-abcdefghijkl", RelayModel: "m", ImageProvider: "relay", ImageModel: "flux" }), {}))[2], "绘图  默认接口 · flux");
+	assert.equal(rows(renderPanel(resolveConfig({ RelayURL: "https://a.com/v1", RelayKey: "sk-abcdefghijkl", RelayModel: "m", ImageProvider: "relay" }), {}))[2], "绘图  配置有误：画图的模型名称（ImageModel）没填。");
 });
 
-/** 假的 DeepSeek：对话接口回 pong，余额接口回 110 元；官方域名指到它 */
-async function fakeDeepSeek(t) {
+test("面板脚本：自动刷新不发对话请求；点刷新按钮才测试并保存结果", async t => {
 	const up = await startFakeProvider({
 		chat: () => ({ body: { choices: [{ message: { content: "pong" } }] } }),
-		other: () => ({ body: { is_available: true, balance_infos: [{ currency: "CNY", total_balance: "110.00" }] } }),
 	});
 	t.after(() => up.close());
 	surge.reset();
-	surge.route = url => url.replace("https://api.deepseek.com", up.url);
-	return up;
-}
-const DEEPSEEK = argString({ Provider: "deepseek", DeepSeekKey: "sk-ds-1234567890" });
-
-test("面板脚本：自动刷新不发对话请求（余额有缓存，只查一次）；点刷新按钮才测试，并重新查余额", async t => {
-	const up = await fakeDeepSeek(t);
+	const ARGS = argString({ RelayURL: `${up.url}/v1`, RelayKey: "sk-1234567890", RelayModel: "m1" });
 	const chats = () => up.requests.filter(r => r.url.endsWith("/chat/completions")).length;
-	const balances = () => up.requests.filter(r => r.url === "/user/balance").length;
 
-	setInput({ argument: DEEPSEEK, trigger: "auto-interval" });
+	setInput({ argument: ARGS, trigger: "auto-interval" });
 	await runPanel();
-	assert.deepEqual([chats(), balances()], [0, 1]);
-	assert.match(surge.done[0].content, /余额 {2}¥110\.00/);
+	assert.equal(chats(), 0);
 	assert.match(surge.done[0].content, /测试 {2}点刷新按钮试一下/);
 
-	setInput({ argument: DEEPSEEK, trigger: "auto-interval" });
+	setInput({ argument: ARGS, trigger: "button" });
 	await runPanel();
-	assert.deepEqual([chats(), balances()], [0, 1], "再自动刷新一次，不会重复请求");
-
-	setInput({ argument: DEEPSEEK, trigger: "button" });
-	await runPanel();
-	assert.deepEqual([chats(), balances()], [1, 2]);
+	assert.equal(chats(), 1);
 	assert.equal(up.requests.find(r => r.url.endsWith("/chat/completions")).body.messages.at(-1).content, "只回复：pong");
-	assert.match(surge.done[2].content, /测试 {2}成功/);
-	assert.equal(surge.done[2].style, "good");
+	assert.match(surge.done[1].content, /测试 {2}成功/);
+	assert.equal(surge.done[1].style, "good");
 
-	setInput({ argument: DEEPSEEK, trigger: "auto-interval" });
+	setInput({ argument: ARGS, trigger: "auto-interval" });
 	await runPanel();
-	assert.deepEqual([chats(), balances()], [1, 2], "测试结果被保存，之后的自动刷新还能看到");
-	assert.match(surge.done[3].content, /测试 {2}成功/);
+	assert.equal(chats(), 1, "测试结果被保存，之后的自动刷新还能看到");
+	assert.match(surge.done[2].content, /测试 {2}成功/);
 });
 
 test("面板脚本：测试失败会显示原因；配置不对时点刷新也不会发请求", async () => {
 	surge.reset();
-	setInput({ argument: argString({ Provider: "relay", RelayURL: "http://127.0.0.1:1/v1", RelayModel: "m" }), trigger: "button" });
+	setInput({ argument: argString({ RelayURL: "http://127.0.0.1:1/v1", RelayModel: "m" }), trigger: "button" });
 	await runPanel();
 	assert.match(surge.done[0].content, /测试 {2}失败 · .* · 连不上模型服务/);
 	assert.equal(surge.done[0].style, "alert");
 
 	surge.reset();
-	setInput({ argument: argString({ Provider: "grok" }), trigger: "button" });
+	setInput({ argument: argString({}), trigger: "button" });
 	await runPanel();
 	assert.equal(surge.calls.length, 0);
 	assert.equal(surge.done[0].style, "error");
 });
 
-test("面板脚本：不能查余额的服务商没有余额这一行", async () => {
+test("面板脚本：自定义接口不显示余额这一行", async () => {
 	surge.reset();
-	setInput({ argument: argString({ Provider: "claude", ClaudeKey: "sk-ant-abcdefghijk" }), trigger: "auto-interval" });
+	setInput({ argument: argString({ RelayURL: "https://a.com/v1", RelayKey: "sk-abcdefghijk", RelayModel: "m" }), trigger: "auto-interval" });
 	await runPanel();
 	assert.ok(!surge.done[0].content.includes("余额"));
 	assert.equal(surge.calls.length, 0);

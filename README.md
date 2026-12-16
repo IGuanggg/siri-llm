@@ -16,7 +16,7 @@
 Surge、Loon、Quantumult X、Stash 通用：把 Siri 的通用问答和画图改成用你自己的大模型，不需要服务器。
 
 写作工具的「撰写」和视觉智能也一并接管，每一项都能单独开关，关掉的原样交给千问。
-支持 Grok、Claude、GPT、Gemini、DeepSeek，以及 OpenAI 兼容和 Claude 格式的中转，还能添加自己的服务商。
+纯自定义接口设计：不再内置繁杂的各家官方参数，支持任意 OpenAI 兼容、Claude 格式与 OpenAI Responses 接口，填好 Base URL 和密钥即可自动获取模型，还可在设置面板里添加管理多个自定义站点。
 
 ## 打开方法
 
@@ -46,10 +46,11 @@ https://raw.githubusercontent.com/IGuanggg/siri-llm/main/Siri.LLM.quanx.conf
 - **单文件离线版（通过 Stash `payload` 内嵌全部五个脚本，无需额外拉取 `.js`）**：
   https://raw.githubusercontent.com/IGuanggg/siri-llm/main/Siri.LLM.standalone.stoverride
 
-**Stash 中转自动获取模型用法**：
+**快速上手（自动获取模型）**：
 
-- 在 Stash 覆写参数里默认选中 `中转 / 自定义 Base URL`，只需填写 `RelayURL`（Base URL）和 `RelayKey`（API Key），`RelayModel` **可留空**，会自动从网站 `/v1/models`（并兼容 `/models`、`/v1/models` 回退）获取可用模型。
-- 点击 Stash 首页的「Siri 大模型」磁贴（或前往 iOS 设置 → 千问 → 反馈与申诉）打开设置面板，切到「模型」页后，填好或改好地址与密钥会**自动拉取网站模型列表**，可直接通过「可用模型」下拉框或「搜索」弹层点选并保存，无需手填模型名。
+- 在 Stash / Surge / Loon 的参数界面里只需填写 `RelayURL`（Base URL）和 `RelayKey`（API Key），`RelayModel` **可留空**，会自动从网站 `/v1/models`（并兼容 `/models`、`/v1/models` 回退）获取可用模型。
+- 点击 Stash 首页的「Siri 大模型」磁贴（或前往 iOS 设置 → 千问 → 反馈与申诉）打开设置面板，切到「模型」页后，填好或改好接口地址与密钥会**自动拉取网站模型列表**，模型行自动切换为下拉选择器（附「搜索」「刷新」「手填」），可直接点选并保存。
+- 如需同时管理多个站点（OpenRouter、硅基流动、本机 Ollama、Azure OpenAI 等），在设置面板「模型」页的服务商下拉框点「+ 添加服务商……」即可按模板新增。
 - 覆写参数表单需要 Stash 5.0 及以上，内嵌 `payload` 需要 Stash 3.2.5 及以上。
 
 Surge 和 Stash 的脚本默认一天更新一次，想马上用新版，在工具里手动更新。

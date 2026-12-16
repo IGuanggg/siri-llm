@@ -147,9 +147,9 @@ test("buildRequest：自定义服务商的 User-Agent 和额外请求头都进�
 	const req = buildRequest(cfg, "s", [text("a")]);
 	assert.equal(req.headers["User-Agent"], "MyAgent/2");
 	assert.equal(req.headers["X-Title"], "Siri LLM");
-	const grok = buildRequest(resolveConfig({ Provider: "grok", GrokKey: "k" }), "s", [text("a")]);
-	assert.equal(grok.headers["User-Agent"], USER_AGENT);
-	assert.deepEqual(Object.keys(grok.headers).sort(), ["Accept", "Authorization", "Content-Type", "User-Agent"]);
+	const base = buildRequest(resolveConfig({ RelayURL: "https://a.test/v1", RelayKey: "k", RelayModel: "m" }), "s", [text("a")]);
+	assert.equal(base.headers["User-Agent"], USER_AGENT);
+	assert.deepEqual(Object.keys(base.headers).sort(), ["Accept", "Authorization", "Content-Type", "User-Agent"]);
 });
 
 test("apiRoot：整条接口地址（含 /responses）也能还原成前缀", () => {

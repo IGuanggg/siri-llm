@@ -88,20 +88,21 @@ const RULES = {
 		return name ? ok(name) : fail(`不认识的服务商：${raw.trim()}`);
 	},
 	RelayURL: raw => {
-		const line = singleLine(raw, "中转地址", LIMIT.url);
+		const line = singleLine(raw, "接口地址", LIMIT.url);
 		if (line.error || !line.value) return line;
 		const url = normalizeRelayURL(line.value);
-		return url && !/\s/.test(url) ? ok(url) : fail("中转地址要以 http:// 或 https:// 开头。");
+		return url && !/\s/.test(url) ? ok(url) : fail("接口地址要以 http:// 或 https:// 开头。");
 	},
 	RelayFormat: raw => {
 		const text = raw.trim().toLowerCase();
 		if (!text) return ok("");
-		return ["openai", "anthropic", "claude"].includes(text) ? ok(text === "openai" ? "openai" : "anthropic") : fail("接口格式只能选 OpenAI 或 Claude。");
+		return ["openai", "anthropic", "claude", "responses"].includes(text) ? ok(text === "claude" ? "anthropic" : text) : fail("接口格式只能选 OpenAI 兼容、Claude 格式或 OpenAI Responses。");
 	},
 	ImageProvider: raw => {
-		if (!raw.trim()) return ok("");
-		const name = resolveProviderName(raw);
-		return name && (IMAGE_PROVIDERS.includes(name) || parseProviderId(name)) ? ok(name) : fail(`绘图只支持：${IMAGE_PROVIDERS.join("、")}，或者 OpenAI 兼容格式的自定义服务商。`);
+		const trimmed = raw.trim();
+		if (!trimmed || trimmed.toLowerCase() === "off") return ok("");
+		const name = resolveProviderName(trimmed);
+		return name && (IMAGE_PROVIDERS.includes(name) || parseProviderId(name)) ? ok(name) : fail("绘图只支持默认接口（relay），或 OpenAI 兼容 / Responses 格式的自定义服务商。");
 	},
 	// 自定义服务商的编号清单（面板自己维护，没有对应的模块参数）
 	CustomIds: raw => {
@@ -199,7 +200,7 @@ function ruleOf(name) {
 	return custom ? CUSTOM_RULES[custom.field] : undefined;
 }
 
-/** 面板里可以保存的固定设置项（和模块参数同名，另外加上自定义服务商的编号清单 CustomIds） */
+/** 面板里可以保存的固定设置项（和模块参数同名，另外加上面板里切站点用的 Provider 和自定义服务商编号清单 CustomIds） */
 export const SETTING_NAMES = Object.freeze(Object.keys(RULES));
 
 /**

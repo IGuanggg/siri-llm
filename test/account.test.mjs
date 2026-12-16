@@ -38,65 +38,52 @@ test("renderAccountName：按「 · 」分段，哪一段里有空的占位符�
 	assert.equal(renderAccountName("{unknown}", values), "");
 });
 
-test("账号信息：DeepSeek 显示模型名和余额；id 沿用 JWT 里的账号 ID；响应格式与真实接口一致", async t => {
-	const up = await startFakeProvider({ other: () => ({ body: { is_available: true, balance_infos: [{ currency: "CNY", total_balance: "110.00" }] } }) });
-	t.after(() => up.close());
+test("账号信息：默认显示模型名；id 沿用 JWT 里的账号 ID；响应格式与真实接口一致", async () => {
 	surge.reset();
-	surge.route = url => url.replace("https://api.deepseek.com", up.url);
-	const { out, json } = await ask({ args: { Provider: "deepseek", DeepSeekKey: "sk-ds-1234567890" } });
-	assert.deepEqual(json, { id: "1793813883774883824", name: "deepseek-flash · ¥110.00" });
+	const { out, json } = await ask({ args: { RelayURL: "https://a.com/v1", RelayKey: "sk-1234567890", RelayModel: "claude-sonnet-4-5" } });
+	assert.deepEqual(json, { id: "1793813883774883824", name: "claude-sonnet-4-5" });
 	assert.deepEqual(Object.keys(json), ["id", "name"], "字段顺序和真实接口一样");
 	assert.equal(out.response.status, 200);
 	assert.match(out.response.headers["Content-Type"], /^application\/json/);
-	assert.equal(surge.calls.length, 1, "只请求了余额接口，没有请求千问");
+	assert.equal(surge.calls.length, 0, "没有请求千问");
 });
 
-test("账号信息：不能查余额的服务商只显示模型名；可以自定义文字", async () => {
+test("账号信息：可以自定义文字模板（服务商 + 模型名）", async () => {
 	surge.reset();
-	assert.equal((await ask({ args: { Provider: "claude", ClaudeKey: "k" } })).json.name, "claude-sonnet-5-5");
-	assert.equal((await ask({ args: { Provider: "claude", ClaudeKey: "k", ClaudeModel: "claude-haiku-5-5", AccountText: "{provider} · {model}" } })).json.name, "Claude · claude-haiku-5-5");
+	assert.equal((await ask({ args: { RelayURL: "https://a.com/v1", RelayModel: "gpt-5-mini", AccountText: "{provider} · {model}" } })).json.name, "默认接口 · gpt-5-mini");
+	assert.equal(
+		(await ask({ args: { Provider: "custom:ab12cd", CustomIds: "ab12cd", Custom_ab12cd_Name: "我的中转", Custom_ab12cd_URL: "https://a.com/v1", Custom_ab12cd_Model: "m1", AccountText: "{provider} · {model}" } })).json.name,
+		"我的中转 · m1",
+	);
 	assert.equal(surge.calls.length, 0);
-});
-
-test("账号信息：余额查不到时不显示余额，也不会卡住", async () => {
-	surge.reset();
-	surge.route = () => "http://127.0.0.1:1/user/balance";
-	const { json } = await ask({ args: { Provider: "deepseek", DeepSeekKey: "sk-ds-1234567890" } });
-	assert.equal(json.name, "deepseek-flash");
 });
 
 test("账号信息：配置没填好时显示「未配置」；请求头里没有 JWT 时 id 是 0", async () => {
 	surge.reset();
-	const { json } = await ask({ args: { Provider: "grok" }, headers: {} });
-	assert.deepEqual(json, { id: "0", name: "Grok · 未配置" });
+	const { json } = await ask({ args: {}, headers: {} });
+	assert.deepEqual(json, { id: "0", name: "默认接口 · 未配置" });
 	assert.equal((await ask({ args: { Provider: "bard" }, headers: {} })).json.name, "Siri 大模型 · 未配置");
 });
 
 test("describeAccount：配置好了按模板生成，模板算出来是空的就退回服务商名；没配好显示「未配置」", () => {
-	const cfg = resolveConfig({ Provider: "deepseek", DeepSeekKey: "sk-ds-1234567890" });
-	assert.equal(describeAccount(cfg, "¥10.00"), "deepseek-flash · ¥10.00");
-	assert.equal(describeAccount(cfg), "deepseek-flash");
-	assert.equal(describeAccount({ ...cfg, accountText: "{balance}" }), "DeepSeek");
-	assert.equal(describeAccount(resolveConfig({ Provider: "grok" })), "Grok · 未配置");
+	const cfg = resolveConfig({ RelayURL: "https://a.com/v1", RelayModel: "m-1", AccountText: "{model} · {balance}" });
+	assert.equal(describeAccount(cfg, "¥10.00"), "m-1 · ¥10.00");
+	assert.equal(describeAccount(cfg), "m-1");
+	assert.equal(describeAccount({ ...cfg, accountText: "{balance}" }), "默认接口");
+	assert.equal(describeAccount(resolveConfig({})), "默认接口 · 未配置");
 	assert.equal(describeAccount(resolveConfig({ Provider: "bard" })), "Siri 大模型 · 未配置");
 });
 
-test("账号名脚本的开关：EnableAccount 为 0 时原样放行，不请求任何服务；默认和填其他值时照常改账号名", async t => {
-	const up = await startFakeProvider({ other: () => ({ body: { is_available: true, balance_infos: [{ currency: "CNY", total_balance: "9.00" }] } }) });
-	t.after(() => up.close());
+test("账号名脚本的开关：EnableAccount 为 0 时原样放行，不请求任何服务；默认和填其他值时照常改账号名", async () => {
 	surge.reset();
-	surge.route = url => url.replace("https://api.deepseek.com", up.url);
-	t.after(() => {
-		surge.route = url => url;
-	});
-	const args = { Provider: "deepseek", DeepSeekKey: "sk-ds-1234567890" };
+	const args = { RelayURL: "https://a.com/v1", RelayModel: "m-1" };
 
 	const off = await ask({ args: { ...args, EnableAccount: "0" } });
 	assert.deepEqual(off.out, {}, "原样放行");
-	assert.equal(surge.calls.length, 0, "连余额都不查");
+	assert.equal(surge.calls.length, 0);
 
 	for (const value of [undefined, "", "1", "乱写"]) {
 		const on = await ask({ args: value === undefined ? args : { ...args, EnableAccount: value } });
-		assert.equal(on.json.name, "deepseek-flash · ¥9.00", String(value));
+		assert.equal(on.json.name, "m-1", String(value));
 	}
 });

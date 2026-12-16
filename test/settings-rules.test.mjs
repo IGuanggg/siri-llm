@@ -10,39 +10,41 @@ function check(name, raw) {
 	return errors.length ? { error: errors[0].error } : { value: values[name] };
 }
 
-test("每个模块参数都有校验规则，每条规则也都对应一个模块参数；只有 CustomIds（自定义服务商的编号清单，没法写进模块参数）是面板独有的", () => {
-	assert.deepEqual([...SETTING_NAMES].sort(), [...ARGUMENTS.map(item => item.name), "CustomIds"].sort());
+test("每个模块参数都有校验规则；Provider（切自定义站点）和 CustomIds（自定义服务商编号清单）是面板独有的", () => {
+	assert.deepEqual([...SETTING_NAMES].sort(), [...ARGUMENTS.map(item => item.name), "Provider", "CustomIds"].sort());
 });
 
-test("Provider：别名和大小写规范成内置名称；不认识的报错；空值保留", () => {
-	assert.deepEqual(check("Provider", " XAI "), { value: "grok" });
-	assert.deepEqual(check("Provider", "anthropic"), { value: "claude" });
+test("Provider：默认接口别名和自定义编号规范化；不认识的报错；空值保留", () => {
+	assert.deepEqual(check("Provider", " relay "), { value: "relay" });
+	assert.deepEqual(check("Provider", "custom"), { value: "relay" });
 	assert.deepEqual(check("Provider", "中转"), { value: "relay" });
+	assert.deepEqual(check("Provider", "默认接口"), { value: "relay" });
+	assert.deepEqual(check("Provider", "custom:AB12CD"), { value: "custom:ab12cd" });
 	assert.deepEqual(check("Provider", ""), { value: "" });
 	assert.match(check("Provider", "bard").error, /不认识的服务商：bard/);
 });
 
 test("密钥：去掉首尾空白和开头的 Bearer；有空格、中文、换行、太长都拒绝", () => {
-	assert.deepEqual(check("GrokKey", "  xai-abc123  "), { value: "xai-abc123" });
-	assert.deepEqual(check("ClaudeKey", "Bearer sk-ant-abc"), { value: "sk-ant-abc" });
+	assert.deepEqual(check("RelayKey", "  sk-abc123  "), { value: "sk-abc123" });
+	assert.deepEqual(check("RelayKey", "Bearer sk-ant-abc"), { value: "sk-ant-abc" });
 	assert.deepEqual(check("RelayKey", ""), { value: "" });
-	assert.match(check("OpenAIKey", "sk abc").error, /ChatGPT 的密钥里有空格或中文/);
-	assert.match(check("GeminiKey", "密钥abc").error, /Gemini 的密钥里有空格或中文/);
-	assert.match(check("DeepSeekKey", "sk-a\nb").error, /DeepSeek 的密钥里不能有换行/);
-	assert.match(check("GrokKey", "k".repeat(401)).error, /太长了，最多 400/);
-	assert.deepEqual(check("GrokKey", "k".repeat(400)), { value: "k".repeat(400) });
+	assert.match(check("RelayKey", "sk abc").error, /默认接口 的密钥里有空格或中文/);
+	assert.match(check("RelayKey", "密钥abc").error, /默认接口 的密钥里有空格或中文/);
+	assert.match(check("RelayKey", "sk-a\nb").error, /默认接口 的密钥里不能有换行/);
+	assert.match(check("RelayKey", "k".repeat(401)).error, /太长了，最多 400/);
+	assert.deepEqual(check("RelayKey", "k".repeat(400)), { value: "k".repeat(400) });
 });
 
 test("模型名称（含绘图模型）：单行、不能有空格；太长拒绝", () => {
-	assert.deepEqual(check("GrokModel", " grok-4 "), { value: "grok-4" });
+	assert.deepEqual(check("RelayModel", " gpt-5 "), { value: "gpt-5" });
 	assert.deepEqual(check("ImageModel", "gpt-image-1"), { value: "gpt-image-1" });
 	assert.deepEqual(check("RelayModel", ""), { value: "" });
-	assert.match(check("ClaudeModel", "claude sonnet").error, /Claude 的模型名称里不能有空格/);
+	assert.match(check("RelayModel", "claude sonnet").error, /默认接口 的模型名称里不能有空格/);
 	assert.match(check("ImageModel", "a\tb").error, /绘图的模型名称里不能有换行或特殊字符/);
-	assert.match(check("OpenAIModel", "m".repeat(201)).error, /太长了，最多 200/);
+	assert.match(check("RelayModel", "m".repeat(201)).error, /太长了，最多 200/);
 });
 
-test("中转地址：必须 http(s)；只写域名时补 /v1；有空格拒绝；空值保留", () => {
+test("接口地址：必须 http(s)；只写域名时补 /v1；有空格拒绝；空值保留", () => {
 	assert.deepEqual(check("RelayURL", " https://example.com/ "), { value: "https://example.com/v1" });
 	assert.deepEqual(check("RelayURL", "http://127.0.0.1:3100/v1/"), { value: "http://127.0.0.1:3100/v1" });
 	assert.deepEqual(check("RelayURL", ""), { value: "" });
@@ -51,19 +53,23 @@ test("中转地址：必须 http(s)；只写域名时补 /v1；有空格拒绝�
 	assert.match(check("RelayURL", "https://a.com\n/v1").error, /不能有换行/);
 });
 
-test("接口格式：claude 归一成 anthropic；乱填拒绝", () => {
+test("接口格式：claude 归一成 anthropic，支持 responses；乱填拒绝", () => {
 	assert.deepEqual(check("RelayFormat", "OpenAI"), { value: "openai" });
 	assert.deepEqual(check("RelayFormat", "claude"), { value: "anthropic" });
 	assert.deepEqual(check("RelayFormat", "anthropic"), { value: "anthropic" });
+	assert.deepEqual(check("RelayFormat", "Responses"), { value: "responses" });
 	assert.deepEqual(check("RelayFormat", ""), { value: "" });
-	assert.match(check("RelayFormat", "gemini").error, /只能选 OpenAI 或 Claude/);
+	assert.match(check("RelayFormat", "gemini").error, /只能选 OpenAI 兼容、Claude 格式或 OpenAI Responses/);
 });
 
-test("绘图服务商：只收能画图的，空值表示不画图", () => {
-	assert.deepEqual(check("ImageProvider", "OpenAI"), { value: "openai" });
-	assert.deepEqual(check("ImageProvider", "xai"), { value: "grok" });
+test("绘图服务商：支持 relay / 自定义编号，空值和 off 都表示不画图", () => {
+	assert.deepEqual(check("ImageProvider", "relay"), { value: "relay" });
+	assert.deepEqual(check("ImageProvider", "默认接口"), { value: "relay" });
+	assert.deepEqual(check("ImageProvider", "custom:ab12cd"), { value: "custom:ab12cd" });
 	assert.deepEqual(check("ImageProvider", ""), { value: "" });
-	assert.match(check("ImageProvider", "claude").error, /绘图只支持：grok、openai、gemini、relay/);
+	assert.deepEqual(check("ImageProvider", "off"), { value: "" });
+	assert.deepEqual(check("ImageProvider", "OFF"), { value: "" });
+	assert.match(check("ImageProvider", "claude").error, /绘图只支持默认接口（relay），或 OpenAI 兼容 \/ Responses 格式的自定义服务商/);
 	assert.match(check("ImageProvider", "deepseek").error, /绘图只支持/);
 });
 
@@ -99,9 +105,9 @@ test("请求策略 / 账号名格式 / 日志等级", () => {
 });
 
 test("整批校验：所有错误一起列出；不认识的名称、不是文字的值、不是对象的整体都被拒绝", () => {
-	const mixed = normalizeValues({ GrokKey: "ok-key", Timeout: "5", GrokModel: "a b", Nope: "1", MaxTokens: { n: 1 } });
-	assert.deepEqual(mixed.values, { GrokKey: "ok-key" });
-	assert.deepEqual(mixed.errors.map(item => item.name).sort(), ["GrokModel", "MaxTokens", "Nope", "Timeout"]);
+	const mixed = normalizeValues({ RelayKey: "ok-key", Timeout: "5", RelayModel: "a b", Nope: "1", MaxTokens: { n: 1 } });
+	assert.deepEqual(mixed.values, { RelayKey: "ok-key" });
+	assert.deepEqual(mixed.errors.map(item => item.name).sort(), ["MaxTokens", "Nope", "RelayModel", "Timeout"]);
 	assert.match(mixed.errors.find(item => item.name === "Nope").error, /不认识的设置项：Nope/);
 	assert.match(mixed.errors.find(item => item.name === "MaxTokens").error, /不是文字/);
 

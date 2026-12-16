@@ -112,9 +112,9 @@ test("账号信息脚本和 Surge 面板脚本也读合并后的配置", async (
 
 	setInput({ url: "https://oauth2-open.qianwen.com/gateway/oauth2/me", argument: moduleArgs });
 	await account();
-	assert.equal(JSON.parse(surge.done[0].response.body).name, "中转 用 panel-model");
+	assert.equal(JSON.parse(surge.done[0].response.body).name, "默认接口 用 panel-model");
 
 	setInput({ argument: moduleArgs, trigger: "auto-interval" });
 	await runPanel();
-	assert.match(surge.done[1].content, /对话 {2}中转 · panel-model/);
+	assert.match(surge.done[1].content, /对话 {2}默认接口 · panel-model/);
 });

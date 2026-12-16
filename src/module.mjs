@@ -19,7 +19,7 @@ const HOOKS = [
 ];
 
 const WHAT = "把 Siri 的通用问答和画图改成用你自己的大模型，写作工具和视觉智能也一并接管，每一项都能单独开关。";
-const MODELS = "支持中转（填好 Base URL 和密钥后自动获取模型）、自定义服务商，以及 Grok / Claude / ChatGPT / Gemini / DeepSeek。";
+const MODELS = "支持任意自定义接口（OpenAI 兼容 / Claude 格式 / OpenAI Responses），填好 Base URL 和密钥后自动获取模型，还可在设置面板管理多个自定义站点。";
 
 /** 脚本的地址：给了前缀就是网址，没给就是文件名（和模块放在同一个目录里用） */
 const scriptUrl = scriptBase => name => {

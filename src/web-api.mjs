@@ -1,6 +1,5 @@
 import { describeAccount } from "./account.mjs";
 import { ARGUMENTS } from "./arguments.mjs";
-import { cachedBalance, getBalance, supportsBalance } from "./balance.mjs";
 import { bytesToBase64 } from "./bytes.mjs";
 import { DEFAULT_COMPOSE_PROMPT } from "./compose.mjs";
 import { TIMEOUT, defaultSystemPrompt, maskKey, resolveConfig, resolveImageConfig } from "./config.mjs";
@@ -25,7 +24,7 @@ import { DEFAULT_VISION_PROMPT } from "./vision.mjs";
  */
 
 /** 各个操作最多等多少秒。浏览器等不到数据超过一分钟就会放弃，所以都要比 60 小 */
-const WAIT = { test: 50, models: 15, draw: 55, balance: 8 };
+const WAIT = { test: 50, models: 15, draw: 55 };
 const DRAW_PROMPT = "a baby penguin on an ice floe, flat illustration";
 /** 版本号：打包时由 esbuild 换成 package.json 里的值（见 bundle-options.mjs）；直接运行源码（测试、本地预览）时没有，面板里显示「开发版」 */
 const VERSION = typeof __SIRI_LLM_VERSION__ === "undefined" ? "" : __SIRI_LLM_VERSION__;
@@ -40,36 +39,35 @@ export class ApiError extends Error {
 }
 
 /**
- * 配置错误的说明里带着模块参数名，如「Grok 的密钥（GrokKey）没填」。在面板里这个括号没用，去掉。
+ * 配置错误的说明里带着模块参数名，如「接口地址（RelayURL）没填」。在面板里这个括号没用，去掉。
  * 括号用 Unicode 转义写，保证打包后的脚本全是 ASCII。
  * @param {string} text 错误说明
  * @returns {string} 去掉括号里参数名的说明
  */
 const plain = text => text.replace(/\uff08[A-Za-z]+\uff09/g, "");
 
-/** 每个参数的默认值（来自模块参数表） */
-const DEFAULTS = Object.fromEntries(ARGUMENTS.map(({ name, value }) => [name, value]));
 /** 存密钥的那些参数：值不会出现在任何响应里 */
 const SECRET_NAMES = new Set(Object.values(PROVIDERS).map(({ arg }) => `${arg}Key`));
 
 /**
  * 给前端用的服务商清单。
- * @returns {{id:string,label:string,arg:string,model:string,relay:boolean,balance:boolean,image:{model:string}|null}[]} 服务商
+ * @returns {{id:string,label:string,arg:string,model:string,relay:boolean,image:{model:string}|null}[]} 服务商
  */
 const describeProviders = () =>
-	Object.entries(PROVIDERS).map(([id, { label, arg, model, image }]) => ({ id, label, arg, model, relay: id === "relay", balance: supportsBalance({ provider: id }), image: image ? { model: image.model } : null }));
+	Object.entries(PROVIDERS).map(([id, { label, arg, model, image }]) => ({ id, label, arg, model, relay: id === "relay", image: image ? { model: image.model } : null }));
 
 /**
  * 把配置的结果整理成给前端看的一小段（不含密钥）。
  * @param {object} cfg resolveConfig 的结果
  * @param {object|null} image resolveImageConfig 的结果（对话配置不完整时 cfg 里没有它，所以单独传）
- * @returns {{ok:boolean,error?:string,label?:string,model?:string,image:null|{ok:boolean,label?:string,model?:string,error?:string}}} 概况
+ * @returns {{ok:boolean,error?:string,autoModel?:boolean,baseURL?:string,label?:string,model?:string,image:null|{ok:boolean,label?:string,model?:string,error?:string}}} 概况
  */
 function summarize(cfg, image, autoModel = false) {
 	return {
 		ok: cfg.ok,
 		...(cfg.ok ? {} : { error: plain(cfg.error) }),
 		...(autoModel ? { autoModel: true } : {}),
+		...(cfg.baseURL ? { baseURL: cfg.baseURL } : {}),
 		label: cfg.label,
 		model: cfg.model,
 		image: image === null ? null : image.ok ? { ok: true, label: image.label, model: image.model } : { ok: false, error: plain(image.error) },
@@ -105,10 +103,11 @@ export function buildView() {
 		}
 	}
 	// 别名和大小写规范成面板里下拉选项的写法
-	values.Provider = resolveProviderName(args.Provider || DEFAULT_PROVIDER) ?? values.Provider;
-	values.ImageProvider = resolveProviderName(args.ImageProvider ?? "") ?? values.ImageProvider;
+	values.Provider = resolveProviderName(args.Provider || DEFAULT_PROVIDER) ?? (args.Provider || DEFAULT_PROVIDER);
+	const rawImage = String(args.ImageProvider ?? "").trim();
+	values.ImageProvider = !rawImage || rawImage.toLowerCase() === "off" ? "" : (resolveProviderName(rawImage) ?? rawImage);
 	const format = String(values.RelayFormat ?? "").toLowerCase();
-	values.RelayFormat = format === "claude" ? "anthropic" : format || "openai";
+	values.RelayFormat = format === "claude" ? "anthropic" : ["openai", "anthropic", "responses"].includes(format) ? format : "openai";
 	// 开关统一成 1 / 0（没填、填空都是打开）
 	for (const item of features) values[item.arg] = item.enabled ? "1" : "0";
 	// 自定义服务商：编号清单和每一份的设置；密钥和上面一样，只给「有没有填」和遮住的样子
@@ -124,7 +123,6 @@ export function buildView() {
 		}
 	}
 
-	const balance = cfg.ok ? cachedBalance(cfg) : undefined;
 	const test = state.test?.provider === cfg.provider && state.test?.model === cfg.model ? state.test : null;
 	const records = Array.isArray(state.history) ? state.history : [];
 	const finished = records.filter(entry => entry.ok === true && typeof entry.ms === "number");
@@ -157,9 +155,7 @@ export function buildView() {
 		status: {
 			test: test ? describeTest(test) : "",
 			testOk: test ? test.ok : null,
-			balance: balance ?? null,
-			balanceSupported: cfg.ok && supportsBalance(cfg),
-			accountName: describeAccount(cfg, balance),
+			accountName: describeAccount(cfg),
 		},
 	};
 }
@@ -273,24 +269,12 @@ async function draw({ values, prompt }) {
 	}
 }
 
-/**
- * 重新查一次余额（忽略缓存）。
- * @returns {Promise<{ok:true,balance:string|null,accountName?:string}>} balance 为 null 表示这家查不了或没查到
- */
-async function balance() {
-	const cfg = resolveConfig(loadArgs());
-	if (!cfg.ok || !supportsBalance(cfg)) return { ok: true, balance: null };
-	const text = await getBalance(cfg, { force: true, timeout: WAIT.balance });
-	return { ok: true, balance: text ?? null, accountName: describeAccount(cfg, text) };
-}
-
 const ACTIONS = {
 	state: () => buildView(),
 	save,
 	test,
 	models,
 	draw,
-	balance,
 	/** 清掉面板里保存的设置，改回用模块参数（自定义服务商没有模块参数可退，保留） */
 	reset: () => {
 		clearSettings({ keepCustom: true });

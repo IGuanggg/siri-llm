@@ -169,12 +169,12 @@ export function discoverableSource(args) {
 		const baseURL = normalizeRelayURL(text("RelayURL"));
 		if (!baseURL) return null;
 		const raw = text("RelayFormat").toLowerCase() || "openai";
-		if (!["openai", "anthropic", "claude"].includes(raw)) return null;
+		if (!["openai", "anthropic", "claude", "responses"].includes(raw)) return null;
 		return {
 			field: "RelayModel",
 			source: {
 				provider: "relay",
-				format: raw === "openai" ? "openai" : "anthropic",
+				format: raw === "claude" ? "anthropic" : raw,
 				baseURL,
 				key: text("RelayKey").replace(/^Bearer\s+/i, ""),
 				...(policy && { policy }),

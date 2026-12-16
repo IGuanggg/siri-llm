@@ -7,18 +7,18 @@ import { runPage } from "./fake-dom.mjs";
 import { createGlassEnv, fakeGlass } from "./glass-env.mjs";
 import { openPanel } from "./panel-harness.mjs";
 
-const GROK = { Provider: "grok", GrokKey: "xai-abcdefghijkl" };
+const RELAY = { RelayURL: "https://api.example.com/v1", RelayKey: "sk-abcdefghijkl", RelayModel: "claude-sonnet-4-5" };
 const LOOK = "外观";
 
 async function openLook(options = {}) {
 	const glass = options.glass ?? fakeGlass();
-	const panel = await openPanel({ args: GROK, glass });
+	const panel = await openPanel({ args: RELAY, glass });
 	panel.go("设置");
 	return { panel, glass };
 }
 
 test("页面上没有主题脚本：设置页不显示「外观」，其余卡片照旧", async () => {
-	const panel = await openPanel({ args: GROK });
+	const panel = await openPanel({ args: RELAY });
 	panel.go("设置");
 	assert.deepEqual(panel.titles(), ["通用", "维护", "关于"]);
 	assert.equal(panel.app.findAll(element => element.hasClass("slot")).length, 3);
@@ -63,13 +63,13 @@ test("概览页单色扁平矢量图标与双模式品牌标志：首卡按所�
 		});
 
 	const cases = [
-		[{ Provider: "gemini", GeminiKey: "k" }, "gemini"],
-		[{ Provider: "openai", OpenAIKey: "k" }, "openai"],
-		[{ Provider: "claude", ClaudeKey: "k" }, "claude"],
-		[{ Provider: "grok", GrokKey: "k" }, "grok"],
-		[{ Provider: "deepseek", DeepSeekKey: "k" }, "deepseek"],
-		[{ Provider: "relay", RelayURL: "https://example.com/v1", RelayModel: "qwen-max" }, "generic"],
-		[{ Provider: "relay", RelayURL: "https://openrouter.ai/api/v1", RelayModel: "anthropic/claude-sonnet-5-5" }, "claude"],
+		[{ RelayURL: "https://example.com/v1", RelayModel: "gemini-2.5-pro" }, "gemini"],
+		[{ RelayURL: "https://example.com/v1", RelayModel: "gpt-5" }, "openai"],
+		[{ RelayURL: "https://example.com/v1", RelayModel: "claude-sonnet-4-5" }, "claude"],
+		[{ RelayURL: "https://example.com/v1", RelayModel: "grok-4" }, "grok"],
+		[{ RelayURL: "https://example.com/v1", RelayModel: "deepseek-chat" }, "deepseek"],
+		[{ RelayURL: "https://example.com/v1", RelayModel: "qwen-max" }, "generic"],
+		[{ RelayURL: "https://openrouter.ai/api/v1", RelayModel: "anthropic/claude-sonnet-5-5" }, "claude"],
 	];
 
 	for (const [args, expectedKey] of cases) {
@@ -79,7 +79,7 @@ test("概览页单色扁平矢量图标与双模式品牌标志：首卡按所�
 		assert.ok(heroChip.querySelector("svg"), `${expectedKey} 应渲染单色 SVG 矢量图标`);
 	}
 
-	const panel = await mountWithIcons(GROK);
+	const panel = await mountWithIcons(RELAY);
 	const brandPic = panel.app.querySelector(".brand").querySelector("picture");
 	assert.equal(brandPic.querySelector("source").getAttribute("srcset"), FAVICON_DARK);
 	assert.equal(brandPic.querySelector("img").getAttribute("src"), FAVICON_LIGHT);

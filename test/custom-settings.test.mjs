@@ -38,7 +38,7 @@ test("resolveConfig：Provider 填 custom:<编号> 就用那一份自定义服�
 	const cfg = resolveConfig({ Provider: `custom:${ID}`, ...draft({ Key: "sk-1", Format: "responses" }), MaxTokens: "300", Timeout: "40", Policy: "我的节点" });
 	assert.equal(cfg.ok, true);
 	assert.deepEqual([cfg.provider, cfg.label, cfg.format, cfg.baseURL, cfg.key, cfg.model], [`custom:${ID}`, "我的中转", "responses", "https://r.test/v1", "sk-1", "m1"]);
-	assert.deepEqual([cfg.maxTokens, cfg.timeout, cfg.policy, cfg.accountText], [300, 40, "我的节点", "{model} · {balance}"]);
+	assert.deepEqual([cfg.maxTokens, cfg.timeout, cfg.policy, cfg.accountText], [300, 40, "我的节点", "{model}"]);
 	assert.equal(cfg.image, null);
 	assert.match(cfg.system, /Siri 背后的智能助手/);
 });
@@ -50,15 +50,13 @@ test("resolveConfig：自定义服务商没配好或已经删掉，给出原因�
 	assert.match(resolveConfig({ Provider: `custom:${ID}`, ...draft({ URL: "" }) }).error, /我的中转 的地址没填/);
 	assert.match(resolveConfig({ Provider: `custom:${ID}`, ...draft({ Model: "" }) }).error, /我的中转 的模型名称没填/);
 	assert.match(resolveConfig({ Provider: "custom:zzzzzz", ...draft() }).error, /找不到这个自定义服务商/, "编号清单里没有这个编号");
-	assert.equal(resolveConfig({ Provider: "custom:" }).error, `Provider 填得不对（custom:）。可以填：grok、claude、openai、gemini、deepseek、relay`, "编号不合规矩，当作填错了");
+	assert.equal(resolveConfig({ Provider: "custom:" }).error, `Provider 填得不对（custom:）。可以填：relay`, "编号不合规矩，当作填错了");
 });
 
-test("resolveConfig：内置服务商的配置里多了 thirdParty（只有中转是 true），没有自定义服务商才有的 userAgent、headers、apiVersion；body 只有预设带参数的才有", () => {
-	const grok = resolveConfig({ Provider: "grok", GrokKey: "k" });
-	assert.equal(grok.thirdParty, false);
-	for (const field of ["userAgent", "headers", "apiVersion"]) assert.equal(field in grok, false, field);
-	assert.equal("body" in resolveConfig({ Provider: "claude", ClaudeKey: "k" }), false);
-	assert.equal(resolveConfig({ Provider: "relay", RelayURL: "https://r.test", RelayModel: "m" }).thirdParty, true);
+test("resolveConfig：默认接口的配置里 thirdParty 为 true，没有自定义服务商才有的 userAgent、headers、apiVersion", () => {
+	const relay = resolveConfig({ RelayURL: "https://r.test", RelayModel: "m" });
+	assert.equal(relay.thirdParty, true);
+	for (const field of ["userAgent", "headers", "apiVersion", "body"]) assert.equal(field in relay, false, field);
 });
 
 test("resolveImageConfig：自定义服务商也能画图（OpenAI 兼容或 Responses 格式），模型名取 ImageModel，地址、密钥、User-Agent、请求头用它自己的", () => {
@@ -75,7 +73,7 @@ test("resolveImageConfig：自定义服务商也能画图（OpenAI 兼容或 Res
 	assert.equal(request.headers["User-Agent"], "UA/1");
 	assert.equal(request.headers["X-A"], "1");
 	assert.equal(request.headers.Authorization, "Bearer own", "额外请求头里写的认证头优先");
-	assert.equal(buildImageRequest(resolveImageConfig({ ImageProvider: "grok", GrokKey: "k" }), "x").headers["User-Agent"], USER_AGENT);
+	assert.equal(buildImageRequest(resolveImageConfig({ ImageProvider: "relay", RelayURL: "https://a.test/v1", RelayKey: "k", ImageModel: "flux" }), "x").headers["User-Agent"], USER_AGENT);
 });
 
 test("resolveImageConfig：自定义服务商指到 Google 时画图走原生 :generateContent，Imagen 模型直接说明已下线", () => {
@@ -93,8 +91,8 @@ test("resolveImageConfig：Claude 格式和 Azure 的不能画图；没填 Image
 	assert.match(resolveImageConfig({ ImageProvider: `custom:${ID}`, ...draft() }).error, /画图的模型名称（ImageModel）没填/);
 	assert.match(resolveImageConfig({ ImageProvider: `custom:${ID}`, ImageModel: "i", ...draft({ URL: "" }) }).error, /我的中转 的地址没填/);
 	assert.match(resolveImageConfig({ ImageProvider: `custom:${ID}`, ImageModel: "i" }).error, /画图用的自定义服务商找不到了/);
-	assert.match(resolveImageConfig({ ImageProvider: "nope" }).error, /ImageProvider 填得不对（nope）。可以填：grok、openai、gemini、relay/);
-	assert.deepEqual(IMAGE_PROVIDERS, ["grok", "openai", "gemini", "relay"], "内置的能画图的几家没变");
+	assert.match(resolveImageConfig({ ImageProvider: "nope" }).error, /ImageProvider 填得不对（nope）。可以填：off（关闭）、relay/);
+	assert.deepEqual(IMAGE_PROVIDERS, ["relay"]);
 });
 
 // ---------- 设置的校验规则 ----------
@@ -152,7 +150,7 @@ test("Provider / ImageProvider 认 custom:<编号>（规范成小写）；不认
 	assert.deepEqual(check("Provider", "custom:"), { error: "不认识的服务商：custom:" });
 	assert.deepEqual(check("ImageProvider", "custom:ab12cd"), { value: "custom:ab12cd" });
 	assert.deepEqual(check("ImageProvider", "relay"), { value: "relay" });
-	assert.match(check("ImageProvider", "deepseek").error, /绘图只支持：grok、openai、gemini、relay，或者 OpenAI 兼容格式的自定义服务商/);
+	assert.match(check("ImageProvider", "deepseek").error, /绘图只支持默认接口（relay），或 OpenAI 兼容 \/ Responses 格式的自定义服务商/);
 	assert.deepEqual(check(C("Nope"), "x"), { error: `不认识的设置项：${C("Nope")}` });
 	assert.deepEqual(check("Custom_AB12CD_Name", "x"), { error: "不认识的设置项：Custom_AB12CD_Name" });
 	assert.equal(isSettingName("Provider"), true);
@@ -279,12 +277,12 @@ test("save：改编号清单就是删除服务商——它的设置、密钥都�
 });
 
 test("reset：「恢复为模块参数」把面板里对模块参数的改动清掉，自定义服务商保留；clear-stats 不动设置", async () => {
-	fresh({ Provider: "grok", GrokKey: "xai-abcdefghijkl", Timeout: "60" });
+	fresh({ RelayURL: "https://a.test/v1", RelayKey: "sk-abcdefghijkl", RelayModel: "m", Timeout: "60" });
 	await api("save", { set: { ...draft({ Key: "k-0123456789abcdef" }), Provider: `custom:${ID}`, Timeout: "70" } });
 	const stats = await api("clear-stats");
 	assert.equal(stats.values.Provider, `custom:${ID}`);
 	const view = await api("reset");
-	assert.equal(view.values.Provider, "grok", "Provider 退回模块参数");
+	assert.equal(view.values.Provider, "relay", "Provider 退回默认接口");
 	assert.equal(view.values.Timeout, "60");
 	assert.equal(view.values[C("Name")], "我的中转", "自定义服务商还在");
 	assert.ok(view.secrets[C("Key")]);
@@ -371,7 +369,7 @@ test("所有接口的响应里都不会出现自定义服务商的密钥", async
 		other: () => ({ body: { data: [{ id: "m1" }] } }),
 	});
 	t.after(() => up.close());
-	fresh({ Provider: "grok", GrokKey: "xai-abcdefghijkl" });
+	fresh({ RelayURL: "https://a.test/v1", RelayKey: "sk-abcdefghijkl", RelayModel: "m" });
 	const set = { ...draft({ URL: up.url, Key: secret }), Provider: `custom:${ID}`, ImageProvider: `custom:${ID}`, ImageModel: "i" };
 	const responses = [
 		await api("save", { set }),
@@ -379,7 +377,6 @@ test("所有接口的响应里都不会出现自定义服务商的密钥", async
 		await api("test", { values: set }),
 		await api("models", { values: set }),
 		await api("draw", { values: set }),
-		await api("balance"),
 		await api("clear-stats"),
 		await api("reset"),
 		await api("save", { set: { [C("Key")]: `${secret}-new` } }),

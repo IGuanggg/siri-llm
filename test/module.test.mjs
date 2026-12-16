@@ -19,10 +19,13 @@ test("元信息：名称、分类、版本、说明，都没有 emoji", () => {
 	assert.equal(find("#!category"), "#!category = AI");
 	assert.equal(find("#!version"), "#!version = 1.2.3");
 	assert.equal(find("#!date"), "#!date = 2026-11-05 03:12:00");
-	assert.ok(find("#!desc = ").includes("Grok / Claude / ChatGPT / Gemini / DeepSeek"));
+	assert.ok(find("#!desc = ").includes("支持任意自定义接口"));
 	assert.ok(find("#!desc = ").includes("反馈与申诉"), "简介里要告诉用户设置面板怎么打开");
 	assert.ok(find("#!desc = ").includes("写作工具和视觉智能也一并接管，每一项都能单独开关"), "简介里要提到另外两类请求和开关");
-	assert.ok(find("#!desc = ").includes("自定义服务商"), "简介里要提到可以添加自定义服务商");
+	assert.ok(find("#!desc = ").includes("自定义站点"), "简介里要提到可以添加多个自定义站点");
+	for (const removed of ["GrokKey", "ClaudeKey", "OpenAIKey", "GeminiKey", "DeepSeekKey", "xAI"]) {
+		assert.ok(!mod.includes(removed), `模块里不应再出现硬编码官方项：${removed}`);
+	}
 });
 
 test("#!arguments：每个参数一项，名称只含字母数字下划线，默认值与参数表一致", () => {
@@ -71,7 +74,7 @@ test("模块默认参数能被配置解析器正常处理：默认中转只缺�
 	const ready = resolveConfig({ ...defaults, RelayURL: "https://example.com", RelayModel: "m" });
 	assert.equal(ready.ok, true);
 	assert.equal(ready.image, null, "默认不画图");
-	assert.equal(ready.accountText, "{model} · {balance}");
+	assert.equal(ready.accountText, "{model}");
 });
 
 test("四条拦截规则各自只命中该命中的地址，且都不含逗号（Surge 用逗号分隔参数）", () => {
@@ -124,7 +127,7 @@ test("五个脚本、面板、MITM 三段配置互相对得上", () => {
 });
 
 test("请求脚本的超时比「最多等」的上限大，保证先由脚本自己报错而不是被 Surge 掐断；图片脚本用二进制模式", () => {
-	const limit = resolveConfig({ Provider: "grok", GrokKey: "k", Timeout: "9999" }).timeout;
+	const limit = resolveConfig({ RelayURL: "https://a.com/v1", RelayModel: "m", Timeout: "9999" }).timeout;
 	assert.ok(timeoutOf("SiriLLM.request") > limit, `${timeoutOf("SiriLLM.request")} 应大于 ${limit}`);
 	assert.ok(timeoutOf("SiriLLM.panel") >= 25, "面板要留够测试连通的时间");
 	assert.ok(timeoutOf("SiriLLM.account") >= 10, "账号信息要留够查余额的时间");

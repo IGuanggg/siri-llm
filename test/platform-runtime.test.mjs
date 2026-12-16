@@ -52,7 +52,7 @@ test("Quantumult X：请求脚本走通一次 Siri 请求，交给 $done 的是 
 test("Quantumult X：配置没填好时，提示去设置面板补（QX 没有模块参数）", async () => {
 	const qx = createQuantumultX();
 	const out = await run(qx, "SiriLLM.request.js", { body: ask });
-	assert.equal(joinDeltas(parseFrames(out.body)).json.content, "还没配置好\n原因：中转地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。\n处理：请在设置面板里补上（iOS 设置 > 千问 > 反馈与申诉）。");
+	assert.equal(joinDeltas(parseFrames(out.body)).json.content, "还没配置好\n原因：接口地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。\n处理：请在设置面板里补上（iOS 设置 > 千问 > 反馈与申诉）。");
 });
 
 test("Quantumult X：放行 = 自己把原请求发给原服务器，响应原样交回（去掉长度和编码头），请求头和请求体照原样带上", async t => {
@@ -84,7 +84,7 @@ test("Quantumult X：放行 = 自己把原请求发给原服务器，响应原�
 test("Quantumult X：放行时连不上原服务器，给 502，不会没有响应；看不懂的请求放行时弹通知走 $notify", async () => {
 	const qx = createQuantumultX();
 	qx.route = () => "http://127.0.0.1:1/v1/sessions/responses";
-	saveSettings(qx, { Provider: "grok", GrokKey: "k" });
+	saveSettings(qx, { RelayURL: "https://a.com/v1", RelayKey: "k", RelayModel: "m" });
 	const out = await run(qx, "SiriLLM.request.js", { body: JSON.stringify({ hello: 1 }) });
 	assert.equal(out.status, "HTTP/1.1 502 Bad Gateway");
 	assert.equal(out.body, "Bad Gateway");
@@ -158,8 +158,8 @@ test("Loon：$argument 是对象（值可以是数字），请求走通；本地
 
 test("Loon：配置没填好时，提示去 Loon 的插件参数补", async () => {
 	const loon = createLoon();
-	const out = await run(loon, "SiriLLM.request.js", { body: ask, argument: { Provider: "claude", ClaudeKey: "" } });
-	assert.equal(joinDeltas(parseFrames(out.response.body)).json.content, "还没配置好\n原因：Claude 的密钥（ClaudeKey）没填。\n处理：请在 Loon 的插件参数里补上。");
+	const out = await run(loon, "SiriLLM.request.js", { body: ask, argument: { RelayURL: "" } });
+	assert.equal(joinDeltas(parseFrames(out.response.body)).json.content, "还没配置好\n原因：接口地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。\n处理：请在 Loon 的插件参数里补上。");
 });
 
 /** 走一遍设置面板：入口 → 保存一项 → 恢复，返回恢复之后的存储和状态 */
@@ -193,7 +193,7 @@ test("Stash：配置没填好时提示去覆写参数或设置面板补；本地
 	const stash = createStash();
 	const out = await run(stash, "SiriLLM.request.js", { body: ask });
 	assert.equal(out.response.status, 200);
-	assert.equal(joinDeltas(parseFrames(out.response.body)).json.content, "还没配置好\n原因：中转地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。\n处理：请在 Stash 的覆写参数里补上，或在设置面板里补上（iOS 设置 > 千问 > 反馈与申诉）。");
+	assert.equal(joinDeltas(parseFrames(out.response.body)).json.content, "还没配置好\n原因：接口地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。\n处理：请在 Stash 的覆写参数里补上，或在设置面板里补上（iOS 设置 > 千问 > 反馈与申诉）。");
 });
 
 /** 覆写里 argument 的写法被 Stash 代入后的样子：每项参数的 JSON 值，开关是 true / false */
@@ -240,7 +240,7 @@ test("Stash：首页磁贴和设置面板也读覆写参数，面板里没存过
 	const stash = createStash();
 	const argument = stashArgument({ Provider: "relay", RelayURL: "http://127.0.0.1:9/v1", RelayModel: "m", RelayKey: "k", EnableCompose: false });
 	const tile = await run(stash, "SiriLLM.panel.js", { argument });
-	assert.match(tile.content, /对话 {2}中转 · m/);
+	assert.match(tile.content, /对话 {2}默认接口 · m/);
 
 	const origin = `https://${OAUTH_HOST}`;
 	const entry = await run(stash, "SiriLLM.web.js", { url: `${origin}${ENTRY_PATH}`, method: "GET", argument });
@@ -257,7 +257,7 @@ test("Stash：没被代入的参数模板（Stash 5.0 以前不认覆写参数�
 	const template = '{"Provider":${args.Provider|json},"RelayURL":${args.RelayURL|json},"EnableChat":${args.EnableChat|json}}';
 	const stash = createStash();
 	const broken = await run(stash, "SiriLLM.request.js", { body: ask, argument: template });
-	assert.match(joinDeltas(parseFrames(broken.response.body)).json.content, /中转地址（RelayURL）没填/);
+	assert.match(joinDeltas(parseFrames(broken.response.body)).json.content, /接口地址（RelayURL）没填/);
 	saveSettings(stash, relaySettings(up));
 	const out = await run(stash, "SiriLLM.request.js", { body: ask, argument: template });
 	assert.equal(joinDeltas(parseFrames(out.response.body)).json.content, "来自面板设置的回答");
@@ -268,13 +268,13 @@ test("Stash：首页磁贴拿到的是 title / content / backgroundColor / icon 
 	const broken = await run(stash, "SiriLLM.panel.js", {});
 	assert.deepEqual([broken.title, broken.backgroundColor, broken.icon, "style" in broken], ["Siri 大模型", "#FF453A", "xmark.circle", false]);
 	assert.equal(broken.url, `https://${OAUTH_HOST}${ENTRY_PATH}`);
-	assert.match(broken.content, /提示 {2}中转地址/);
+	assert.match(broken.content, /提示 {2}接口地址/);
 
 	saveSettings(stash, { Provider: "relay", RelayURL: "http://127.0.0.1:9/v1", RelayModel: "m", RelayKey: "k" });
 	const ready = await run(stash, "SiriLLM.panel.js", {});
 	assert.deepEqual([ready.backgroundColor, ready.icon, "style" in ready], ["#636366", "waveform", false]);
 	assert.equal(ready.url, `https://${OAUTH_HOST}${ENTRY_PATH}`);
-	assert.match(ready.content, /对话 {2}中转 · m/);
+	assert.match(ready.content, /对话 {2}默认接口 · m/);
 });
 
 test("设置面板页面带着各工具的名字：Loon、Stash 也一样", async () => {
@@ -316,7 +316,7 @@ test("Stash：覆写参数只填 Base URL 和密钥（模型留空）时，请�
 	const argument = stashArgument({ Provider: "relay", RelayURL: up.url, RelayKey: "sk-stash-auto", RelayModel: "", EnableChat: true, EnableAccount: true });
 
 	const tile = await run(stash, "SiriLLM.panel.js", { argument });
-	assert.match(tile.content, /对话 {2}中转 · my-site-chat-model/);
+	assert.match(tile.content, /对话 {2}默认接口 · my-site-chat-model/);
 	assert.match(tile.content, /模型 {2}自动获取 · 共 3 个（点磁贴切换）/);
 	assert.equal(tile.url, `https://${OAUTH_HOST}${ENTRY_PATH}`);
 

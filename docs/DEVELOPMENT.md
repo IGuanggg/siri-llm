@@ -8,7 +8,7 @@ npm run build                    # 打包脚本并生成四个工具的配置
 npm run dev                      # 在电脑上预览设置面板
 ```
 
-`npm run dev` 之后打开 <http://localhost:5191/>（需要 Node 22.2 以上）。它把浏览器的请求交给真正的 `src/web.mjs`，模型、画图、模型列表、余额由一个本地的假服务代答，所以「测试」「选择」「画一张试试」都有结果；数据只存在内存里。看手机上的效果，把浏览器窗口调成手机宽度即可。改了 `src/web-style.mjs` 里的样式或 `src/web-glass.mjs` 里的主题脚本，刷新页面就能看到，不用重启（改 `src/web-client.mjs` 要重启）。
+`npm run dev` 之后打开 <http://localhost:5191/>（需要 Node 22.2 以上）。它把浏览器的请求交给真正的 `src/web.mjs`，模型、画图、模型列表由一个本地的假服务代答，所以「测试」「选择」「画一张试试」都有结果；数据只存在内存里。看手机上的效果，把浏览器窗口调成手机宽度即可。改了 `src/web-style.mjs` 里的样式或 `src/web-glass.mjs` 里的主题脚本，刷新页面就能看到，不用重启（改 `src/web-client.mjs` 要重启）。
 
 对照真实抓包样本（前三个指向抓到的 SSE 响应文件，视觉智能的是整段 HAR；没设置时对应的测试会跳过）：
 
@@ -32,7 +32,7 @@ src/serve-image.mjs  本地图片脚本：返回存好的图片
 src/panel.mjs        Surge 面板脚本
 src/notify.mjs       发通知（$notification，Quantumult X 用 $notify；发不出去也不影响脚本）
 src/web.mjs          设置面板脚本：路由、入口跳转、令牌和跨站检查
-src/web-api.mjs      设置面板的后端接口（状态、保存、测试、模型列表、画图测试、余额……）
+src/web-api.mjs      设置面板的后端接口（状态、保存、测试、模型列表、画图测试、重置、清除统计）
 src/web-auth.mjs     设置面板的访问令牌
 src/web-page.mjs     设置面板的页面外壳、响应头（内容安全策略）、提示页
 src/web-client.mjs   设置面板的网页端程序（在手机浏览器里运行；页面直接用它的源码）

@@ -22,8 +22,8 @@ const PROMPT_IMAGE_NOTICE = "如果用户消息里出现「[图片：…]」这�
  */
 export const defaultSystemPrompt = canDraw => [...PROMPT_BASE, PROMPT_TRIGGER, PROMPT_TIME, canDraw ? PROMPT_DRAW : PROMPT_NO_DRAW, PROMPT_VIDEO, PROMPT_IMAGE_NOTICE].join("\n");
 
-/** 账号名默认显示什么：模型名和余额（没有余额的服务商只显示模型名） */
-export const DEFAULT_ACCOUNT_TEXT = "{model} · {balance}";
+/** 账号名默认显示什么：当前使用的模型名 */
+export const DEFAULT_ACCOUNT_TEXT = "{model}";
 
 /** 等待模型的时间（秒）：默认值与允许范围。上限要小于模块里脚本自身的超时（120 秒） */
 export const TIMEOUT = { default: 60, min: 10, max: 110 };
@@ -99,18 +99,18 @@ const imagenGone = (baseURL, model) => (isGeminiURL(baseURL) && /^(?:models\/)?i
 function resolveImage(args) {
 	const text = key => args[key] ?? "";
 	const raw = text("ImageProvider");
-	if (!raw) return null;
+	if (!raw || raw.toLowerCase() === "off") return null;
 	const name = resolveProviderName(raw);
 	const customId = name && parseProviderId(name);
 	if (customId) return resolveCustomImage(args, customId);
 	const preset = name && PROVIDERS[name];
-	if (!preset?.image) return { ok: false, error: `ImageProvider 填得不对（${raw}）。可以填：${IMAGE_PROVIDERS.join("、")}，留空表示不画图。` };
+	if (!preset?.image) return { ok: false, error: `ImageProvider 填得不对（${raw}）。可以填：off（关闭）、${IMAGE_PROVIDERS.join("、")}，或在设置面板选自定义服务商。` };
 
 	const model = text("ImageModel") || preset.image.model;
 	const key = text(`${preset.arg}Key`).replace(/^Bearer\s+/i, "");
 	const baseURL = name === "relay" ? normalizeRelayURL(text("RelayURL")) : preset.baseURL;
 	const failed = error => ({ ok: false, error, label: preset.label });
-	if (!baseURL) return failed("画图用的中转地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。");
+	if (!baseURL) return failed("画图用的接口地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。");
 	if (!model) return failed("画图的模型名称（ImageModel）没填。");
 	const gone = imagenGone(baseURL, model);
 	if (gone) return failed(gone);
@@ -172,10 +172,10 @@ function resolveBuiltin(name, text) {
 	let format = preset.format;
 	if (name === "relay") {
 		baseURL = normalizeRelayURL(text("RelayURL"));
-		if (!baseURL) return failed("中转地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。");
+		if (!baseURL) return failed("接口地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。");
 		const raw = text("RelayFormat").toLowerCase() || "openai";
-		if (!["openai", "anthropic", "claude"].includes(raw)) return failed(`RelayFormat 只能填 openai 或 anthropic，现在是「${raw}」。`);
-		format = raw === "openai" ? "openai" : "anthropic";
+		if (!["openai", "anthropic", "claude", "responses"].includes(raw)) return failed(`RelayFormat 只能填 openai、anthropic 或 responses，现在是「${raw}」。`);
+		format = raw === "claude" ? "anthropic" : raw;
 	}
 	if (!model) return failed(`${preset.label} 的模型名称（${preset.arg}Model）没填。`);
 	// 自己部署的中转可能不需要密钥，只有官方服务商必须填

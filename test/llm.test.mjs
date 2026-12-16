@@ -19,13 +19,13 @@ test("endpoint：补路径、去重复斜杠、已经是完整接口就原样用
 });
 
 test("buildRequest（OpenAI 格式）：地址、请求头、没有图片时用字符串、不带 max_tokens 和 tools", () => {
-	const cfg = resolveConfig({ Provider: "grok", GrokKey: "xai-1", GrokModel: "grok-x" });
+	const cfg = resolveConfig({ RelayURL: "https://api.example.com/v1", RelayKey: "sk-1", RelayModel: "gpt-x" });
 	const req = buildRequest(cfg, "系统", [text("你好"), { role: "assistant", parts: [{ type: "text", text: "嗨" }] }]);
-	assert.equal(req.url, "https://api.x.ai/v1/chat/completions");
-	assert.equal(req.headers.Authorization, "Bearer xai-1");
+	assert.equal(req.url, "https://api.example.com/v1/chat/completions");
+	assert.equal(req.headers.Authorization, "Bearer sk-1");
 	assert.equal(req.headers["Content-Type"], "application/json");
 	assert.deepEqual(JSON.parse(req.body), {
-		model: "grok-x",
+		model: "gpt-x",
 		stream: false,
 		messages: [
 			{ role: "system", content: "系统" },
@@ -35,41 +35,38 @@ test("buildRequest（OpenAI 格式）：地址、请求头、没有图片时用�
 	});
 });
 
-test("buildRequest（OpenAI 格式）：有图片时用 content 数组；max tokens 的字段名因服务商而异", () => {
-	const grok = resolveConfig({ Provider: "grok", GrokKey: "k", MaxTokens: "300" });
-	const gpt = resolveConfig({ Provider: "openai", OpenAIKey: "k", MaxTokens: "300" });
-	const deepseek = resolveConfig({ Provider: "deepseek", DeepSeekKey: "k", MaxTokens: "300" });
+test("buildRequest（OpenAI 格式）：有图片时用 content 数组；max tokens 字段名可按 maxTokensField 切换", () => {
+	const completionTokens = { ...relay({ RelayURL: "https://a.com/v1", MaxTokens: "300" }), maxTokensField: "max_completion_tokens" };
+	const standard = relay({ RelayURL: "https://a.com/v1", MaxTokens: "300" });
 	const messages = [{ role: "user", parts: [image, { type: "text", text: "这是什么" }] }];
 	const bodyOf = cfg => JSON.parse(buildRequest(cfg, "s", messages).body);
-	assert.deepEqual(bodyOf(grok).messages[1].content, [
+	assert.deepEqual(bodyOf(standard).messages[1].content, [
 		{ type: "image_url", image_url: { url: "data:image/jpeg;base64,QUJD" } },
 		{ type: "text", text: "这是什么" },
 	]);
-	assert.equal(bodyOf(deepseek).max_tokens, 300);
-	for (const cfg of [grok, gpt]) {
-		assert.equal(bodyOf(cfg).max_completion_tokens, 300, cfg.provider);
-		assert.ok(!("max_tokens" in bodyOf(cfg)), cfg.provider);
-	}
+	assert.equal(bodyOf(standard).max_tokens, 300);
+	assert.equal(bodyOf(completionTokens).max_completion_tokens, 300);
+	assert.ok(!("max_tokens" in bodyOf(completionTokens)));
 });
 
 test("buildRequest：中转可以不带密钥（不发 Authorization）", () => {
 	assert.ok(!("Authorization" in buildRequest(relay({ RelayURL: "https://a.com/v1", RelayKey: "" }), "s", [text("x")]).headers));
 });
 
-test("buildRequest（Claude 格式）：x-api-key、版本头、默认 max_tokens、图片 block；官方接口不带 Authorization", () => {
-	const cfg = resolveConfig({ Provider: "claude", ClaudeKey: "sk-ant-1" });
+test("buildRequest（Claude 格式）：x-api-key、版本头、默认 max_tokens、图片 block；非第三方只带 x-api-key", () => {
+	const cfg = { format: "anthropic", provider: "official", baseURL: "https://api.anthropic.com/v1", key: "sk-ant-1", model: "claude-sonnet-4-5" };
 	const req = buildRequest(cfg, "系统", [{ role: "user", parts: [image, { type: "text", text: "这是什么" }] }]);
 	assert.equal(req.url, "https://api.anthropic.com/v1/messages");
 	assert.equal(req.headers["x-api-key"], "sk-ant-1");
 	assert.equal(req.headers["anthropic-version"], "2023-06-01");
 	assert.ok(!("Authorization" in req.headers));
 	assert.deepEqual(JSON.parse(req.body), {
-		model: "claude-sonnet-5-5",
+		model: "claude-sonnet-4-5",
 		max_tokens: 16000,
 		system: "系统",
 		messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: "QUJD" } }, { type: "text", text: "这是什么" }] }],
 	});
-	assert.equal(JSON.parse(buildRequest(resolveConfig({ Provider: "claude", ClaudeKey: "k", MaxTokens: "999" }), "s", [text("x")]).body).max_tokens, 999);
+	assert.equal(JSON.parse(buildRequest({ ...cfg, maxTokens: 999 }, "s", [text("x")]).body).max_tokens, 999);
 });
 
 test("buildRequest：Claude 格式的中转两种认证头都带", () => {
@@ -80,11 +77,11 @@ test("buildRequest：Claude 格式的中转两种认证头都带", () => {
 });
 
 test("buildRequest：工具按各家的格式带上（OpenAI 的 function，Claude 的 input_schema）", () => {
-	const openai = JSON.parse(buildRequest(resolveConfig({ Provider: "grok", GrokKey: "k" }), "s", [text("画只猫")], { tools: [IMAGE_TOOL] }).body);
+	const openai = JSON.parse(buildRequest(relay({ RelayURL: "https://a.com/v1" }), "s", [text("画只猫")], { tools: [IMAGE_TOOL] }).body);
 	assert.deepEqual(openai.tools, [{ type: "function", function: { name: "generate_image", description: IMAGE_TOOL.description, parameters: IMAGE_TOOL.parameters } }]);
-	const claude = JSON.parse(buildRequest(resolveConfig({ Provider: "claude", ClaudeKey: "k" }), "s", [text("画只猫")], { tools: [IMAGE_TOOL] }).body);
+	const claude = JSON.parse(buildRequest(relay({ RelayURL: "https://a.com/v1", RelayFormat: "anthropic" }), "s", [text("画只猫")], { tools: [IMAGE_TOOL] }).body);
 	assert.deepEqual(claude.tools, [{ name: "generate_image", description: IMAGE_TOOL.description, input_schema: IMAGE_TOOL.parameters }]);
-	assert.ok(!("tools" in JSON.parse(buildRequest(resolveConfig({ Provider: "grok", GrokKey: "k" }), "s", [text("x")], { tools: [] }).body)), "空的工具列表不发");
+	assert.ok(!("tools" in JSON.parse(buildRequest(relay({ RelayURL: "https://a.com/v1" }), "s", [text("x")], { tools: [] }).body)), "空的工具列表不发");
 });
 
 test("parseResponse：OpenAI 的各种返回形态", () => {

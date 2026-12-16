@@ -64,7 +64,7 @@ const json = (res, body, status = 200) => {
 	res.end(JSON.stringify(body));
 };
 
-/** 假的服务商：对话、画图、模型列表、余额 */
+/** 假的服务商：对话、画图、模型列表 */
 const provider = await startUpstream(async (req, res) => {
 	await sleep(Number(process.env.DELAY) || 700);
 	const path = req.url.split("?")[0];
@@ -75,19 +75,14 @@ const provider = await startUpstream(async (req, res) => {
 	}
 	if (path.endsWith("/images/generations")) return json(res, { data: [{ b64_json: gradientPng(320, 200).toString("base64") }] });
 	if (path.endsWith("/models")) return json(res, { data: ["fake-chat-1", "fake-chat-2", "fake-reasoner", "fake-image-1", "fake-image-2"].map(id => ({ id })) });
-	if (path === "/user/balance") return json(res, { is_available: true, balance_infos: [{ currency: "CNY", total_balance: "88.80" }] });
 	json(res, { error: { message: `假服务没有 ${path}` } }, 404);
 });
-// 官方的 DeepSeek 地址指到假服务，这样选 DeepSeek 时也能看到余额
-surge.route = url => url.replace("https://api.deepseek.com", provider.url);
 
-/** 模块参数：相当于用户在 Surge 里填的。选「中转」就是本地假服务 */
+/** 模块参数：相当于用户在 Surge / Stash 里填的。默认走本地假服务 */
 const ARGUMENT = argString({
-	Provider: "relay",
 	RelayURL: `${provider.url}/v1`,
 	RelayKey: "sk-dev-1234567890abcdef",
 	RelayModel: "fake-chat-1",
-	DeepSeekKey: "sk-ds-1234567890abcdef",
 	ImageProvider: "relay",
 	ImageModel: "fake-image-1",
 	LogLevel: "INFO",
@@ -98,7 +93,7 @@ const ARGUMENT = argString({
  * 记录的时间是现在往前推的，所以先把 Date.now 临时改一下再还原。
  */
 const realNow = Date.now;
-const base = { provider: "relay", label: "中转", model: "fake-chat-1", kind: "text" };
+const base = { provider: "relay", label: "默认接口", model: "fake-chat-1", kind: "text" };
 const ago = (minutes, write) => {
 	Date.now = () => realNow() - minutes * 60_000;
 	write();

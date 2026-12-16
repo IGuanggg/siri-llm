@@ -192,10 +192,10 @@ test("接口：正常往返；ApiError 变成对应的状态码和中文说明�
 	surge.reset();
 	await call(ENTRY_PATH);
 	const token = tokenOf();
-	const saved = await post(token, "save", { set: { Provider: "claude", ClaudeKey: "sk-ant-abcdefghijk", Timeout: "70" } });
+	const saved = await post(token, "save", { set: { RelayURL: "https://example.com", RelayKey: "sk-ant-abcdefghijk", RelayFormat: "anthropic", Timeout: "70" } });
 	assert.equal(saved.status, 200);
-	assert.equal(JSON.parse(saved.body).values.Provider, "claude");
-	assert.deepEqual(readSettings(), { Provider: "claude", ClaudeKey: "sk-ant-abcdefghijk", Timeout: "70" });
+	assert.equal(JSON.parse(saved.body).values.RelayFormat, "anthropic");
+	assert.deepEqual(readSettings(), { RelayURL: "https://example.com/v1", RelayKey: "sk-ant-abcdefghijk", RelayFormat: "anthropic", Timeout: "70" });
 
 	const invalid = await post(token, "save", { set: { Timeout: "1" } });
 	assert.equal(invalid.status, 400);

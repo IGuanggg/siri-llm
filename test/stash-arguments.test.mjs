@@ -15,7 +15,7 @@ const doc = parseYaml(text);
 const declared = doc.arguments;
 const names = ARGUMENTS.map(({ name }) => name);
 const SWITCHES = ["EnableChat", "EnableCompose", "EnableVision", "EnableAccount"];
-const SELECTS = ["Provider", "RelayFormat", "LogLevel"];
+const SELECTS = ["RelayFormat", "ImageProvider", "LogLevel"];
 const ALLOWED = {
 	input: ["type", "title", "description", "default", "required", "value-type", "min-length", "max-length", "minimum", "maximum"],
 	select: ["type", "title", "description", "default", "required", "options"],
@@ -54,7 +54,7 @@ test("arguments：默认值——input 是字符串（空的不写，Stash 里�
 		}
 	}
 	assert.equal(declared.Timeout.default, "60");
-	assert.equal(declared.AccountText.default, "{model} · {balance}");
+	assert.equal(declared.AccountText.default, "{model}");
 });
 
 test("arguments：select 的选项——值是字符串且不重复，和参数表里的选项一致，文字里没有「（默认）」", () => {
@@ -68,18 +68,28 @@ test("arguments：select 的选项——值是字符串且不重复，和参数�
 			assert.ok(option.label && !option.label.includes("（默认）"), `${name}.${option.value}`);
 		}
 	}
-	assert.deepEqual(declared.Provider.options[0], { value: "relay", label: "中转 / 自定义 Base URL" });
-	assert.deepEqual(declared.Provider.options[1], { value: "grok", label: "Grok（xAI）" });
-	assert.deepEqual(declared.Provider.options.at(-1), { value: "deepseek", label: "DeepSeek" });
+	assert.deepEqual(declared.RelayFormat.options, [
+		{ value: "openai", label: "OpenAI 兼容（绝大多数中转）" },
+		{ value: "anthropic", label: "Claude 格式（/messages）" },
+		{ value: "responses", label: "OpenAI Responses（/responses）" },
+	]);
+	assert.deepEqual(declared.ImageProvider.options, [
+		{ value: "off", label: "关闭（不画图）" },
+		{ value: "relay", label: "启用（使用上方接口与密钥）" },
+	]);
 	assert.equal(declared.LogLevel.options.find(option => option.value === "WARN").label, "警告及以上");
 	assert.equal(declared.LogLevel.options.find(option => option.value === "OFF").value, "OFF", "OFF 加了引号，不会被当成布尔");
+	for (const removed of ["Provider", "GrokKey", "ClaudeKey", "OpenAIKey", "GeminiKey", "DeepSeekKey"]) {
+		assert.equal(removed in declared, false, `覆写参数里不再保留冗余项 ${removed}`);
+	}
 });
 
 test("arguments：说明文字——开关写清开和关各是什么，选项的说明不重复列选项，没有 ${ 之类会被误当成引用的写法", () => {
 	assert.equal(declared.EnableChat.description, "开启：用你的模型回答；关闭：原样交给千问");
 	assert.equal(declared.EnableVision.description, "开启：用你的模型识图，模型必须能识图；关闭：原样交给千问");
-	assert.equal(declared.EnableAccount.description, "开启：显示「模型名 · 余额」；关闭：显示千问原来的账号");
-	assert.equal(declared.Provider.description, "想换一家，只改这一项。");
+	assert.equal(declared.EnableAccount.description, "开启：显示当前模型名称；关闭：显示千问原来的账号");
+	assert.equal(declared.RelayFormat.description, "不确定就保持 openai。");
+	assert.equal(declared.ImageProvider.description, "开启后，对话模型需要支持工具调用。");
 	assert.equal(declared.LogLevel.description, undefined);
 	assert.ok(!("default" in declared.MaxTokens));
 	for (const item of Object.values(declared)) {

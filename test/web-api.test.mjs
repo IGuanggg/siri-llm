@@ -32,99 +32,92 @@ const rejects = (promise, status, pattern) =>
 	});
 
 test("state：值来自模块参数，密钥只给「有没有填」和遮住的样子（太短的连样子也不给）", async () => {
-	fresh({ Provider: "deepseek", DeepSeekKey: "sk-ds-1234567890abcdef", GrokKey: "short", ImageProvider: "grok", Timeout: "45" });
+	fresh({ RelayURL: "https://api.example.com/v1", RelayKey: "sk-ds-1234567890abcdef", RelayModel: "claude-sonnet-4-5", ImageProvider: "relay", Timeout: "45" });
 	const view = await api("state");
 	assert.equal(view.ok, true);
-	assert.equal(view.values.Provider, "deepseek");
-	assert.equal(view.values.ImageProvider, "grok");
+	assert.equal(view.values.Provider, "relay");
+	assert.equal(view.values.ImageProvider, "relay");
 	assert.equal(view.values.Timeout, "45");
-	assert.equal(view.values.DeepSeekModel, "deepseek-flash", "模块参数没给的项显示默认值");
-	assert.deepEqual(view.secrets.DeepSeekKey, { hint: "sk-d…cdef" });
-	assert.deepEqual(view.secrets.GrokKey, { hint: "" });
-	assert.equal(view.secrets.ClaudeKey, null);
-	assert.ok(!("DeepSeekKey" in view.values), "密钥不在普通设置值里");
+	assert.equal(view.values.RelayModel, "claude-sonnet-4-5");
+	assert.deepEqual(view.secrets.RelayKey, { hint: "sk-d…cdef" });
+	assert.ok(!("RelayKey" in view.values), "密钥不在普通设置值里");
 	assert.ok(!JSON.stringify(view).includes("1234567890abcdef"), "密钥不会出现在响应里");
-	assert.ok(!JSON.stringify(view).includes('"short"'));
 	assert.deepEqual(view.saved, []);
 	assert.deepEqual(view.limits, { timeout: TIMEOUT, custom: 20 });
 	assert.deepEqual(view.builtin, { plain: defaultSystemPrompt(false), draw: defaultSystemPrompt(true), compose: DEFAULT_COMPOSE_PROMPT, vision: DEFAULT_VISION_PROMPT });
 	assert.equal(view.values.ComposePrompt, "", "创作提示词默认留空，用内置的");
 	assert.notEqual(view.builtin.plain, view.builtin.draw);
+
+	fresh({ RelayKey: "short" });
+	const shortView = await api("state");
+	assert.deepEqual(shortView.secrets.RelayKey, { hint: "" });
+	assert.ok(!JSON.stringify(shortView).includes('"short"'));
 });
 
-test("state：服务商清单包含每家的默认模型、能不能画图、能不能查余额", async () => {
+test("state：服务商清单只保留默认接口（不再硬编码官方列表）", async () => {
 	fresh({});
 	const { providers } = await api("state");
-	assert.deepEqual(
-		providers.map(item => item.id),
-		["grok", "claude", "openai", "gemini", "deepseek", "relay"],
-	);
-	const by = id => providers.find(item => item.id === id);
-	assert.deepEqual(by("grok"), { id: "grok", label: "Grok", arg: "Grok", model: "grok-4.7", relay: false, balance: false, image: { model: "grok-imagine-image-2.0" } });
-	assert.equal(by("deepseek").balance, true);
-	assert.equal(by("deepseek").image, null);
-	assert.equal(by("claude").image, null);
-	assert.equal(by("relay").relay, true);
-	assert.equal(by("relay").model, "");
-	assert.equal(by("relay").image.model, "");
+	assert.deepEqual(providers, [{ id: "relay", label: "默认接口", arg: "Relay", model: "", relay: true, image: { model: "" } }]);
 });
 
 test("state：别名和大小写规范成面板下拉里的写法；没有模块参数时有合理的默认", async () => {
-	fresh({ Provider: "XAI", ImageProvider: "OpenAI", RelayFormat: "Claude" });
+	fresh({ Provider: "Custom", ImageProvider: "OFF", RelayFormat: "Claude" });
 	const view = await api("state");
-	assert.equal(view.values.Provider, "grok");
-	assert.equal(view.values.ImageProvider, "openai");
+	assert.equal(view.values.Provider, "relay");
+	assert.equal(view.values.ImageProvider, "");
 	assert.equal(view.values.RelayFormat, "anthropic");
+
+	fresh({ RelayFormat: "Responses" });
+	assert.equal((await api("state")).values.RelayFormat, "responses");
 
 	surge.reset();
 	globalThis.$argument = undefined;
 	const empty = await api("state");
 	assert.equal(empty.values.Provider, "relay");
+	assert.equal(empty.values.ImageProvider, "");
 	assert.equal(empty.values.RelayFormat, "openai");
 	assert.equal(empty.values.Timeout, "60");
-	assert.equal(empty.values.AccountText, "{model} · {balance}");
+	assert.equal(empty.values.AccountText, "{model}");
 	assert.equal(empty.values.LogLevel, "WARN");
 });
 
 test("state：配置不完整时给出原因，原因里没有模块参数名的括号；账号名显示「未配置」", async () => {
-	fresh({ Provider: "grok" });
+	fresh({});
 	const view = await api("state");
 	assert.equal(view.config.ok, false);
-	assert.equal(view.config.error, "Grok 的密钥没填。");
-	assert.equal(view.config.label, "Grok");
-	assert.equal(view.status.accountName, "Grok · 未配置");
-	assert.equal(view.status.balanceSupported, false);
+	assert.equal(view.config.error, "接口地址没填，或不是以 http:// 或 https:// 开头。");
+	assert.equal(view.config.label, "默认接口");
+	assert.equal(view.status.accountName, "默认接口 · 未配置");
 
-	fresh({ Provider: "relay" });
-	assert.equal((await api("state")).config.error, "中转地址没填，或不是以 http:// 或 https:// 开头。");
-	fresh({ Provider: "relay", RelayURL: "https://a.com/v1" });
-	assert.equal((await api("state")).config.error, "中转 的模型名称没填。");
+	fresh({ RelayURL: "https://a.com/v1" });
+	assert.equal((await api("state")).config.error, "默认接口 的模型名称没填。");
 });
 
 test("state：绘图配置的问题单独说明，不受对话配置是否完整的影响", async () => {
-	fresh({ Provider: "grok", ImageProvider: "openai" });
+	fresh({ ImageProvider: "relay" });
 	let view = await api("state");
 	assert.equal(view.config.ok, false);
-	assert.deepEqual(view.config.image, { ok: false, error: "ChatGPT 的密钥没填，画图要用它。" });
+	assert.deepEqual(view.config.image, { ok: false, error: "画图用的接口地址没填，或不是以 http:// 或 https:// 开头。" });
 
-	fresh({ Provider: "grok", GrokKey: "xai-abcdefghijkl", ImageProvider: "grok" });
+	fresh({ RelayURL: "https://a.com/v1", RelayModel: "m", ImageProvider: "relay", ImageModel: "flux" });
 	view = await api("state");
-	assert.deepEqual(view.config.image, { ok: true, label: "Grok", model: "grok-imagine-image-2.0" });
+	assert.deepEqual(view.config.image, { ok: true, label: "默认接口", model: "flux" });
+	assert.equal(view.config.baseURL, "https://a.com/v1");
 
-	fresh({ Provider: "grok", GrokKey: "xai-abcdefghijkl" });
+	fresh({ RelayURL: "https://a.com/v1", RelayModel: "m", ImageProvider: "off" });
 	assert.equal((await api("state")).config.image, null);
 });
 
 test("state：状态里有最近一次测试的说明，和 Surge 面板用同一套写法；只对当时测的服务商和模型有效", async () => {
-	fresh({ Provider: "relay", RelayURL: "http://127.0.0.1:1/v1", RelayModel: "m" });
+	fresh({ RelayURL: "http://127.0.0.1:1/v1", RelayModel: "m" });
 	const T = new Date("2026-11-05T03:12:00").getTime();
 	surge.store.set("SiriLLM", JSON.stringify({ ok: 3, fail: 1, test: { ok: false, t: T, ms: 800, provider: "relay", model: "m", error: "超时" } }));
 	const { status } = await api("state");
 	assert.equal(status.test, "失败 · 11-05 03:12 · 0.8 秒 · 超时");
 	assert.equal(status.testOk, false);
-	assert.deepEqual(Object.keys(status).sort(), ["accountName", "balance", "balanceSupported", "test", "testOk"], "请求和累计次数改由 stats / history 给，状态里不再重复");
+	assert.deepEqual(Object.keys(status).sort(), ["accountName", "test", "testOk"], "请求和累计次数改由 stats / history 给，状态里不再重复");
 
-	fresh({ Provider: "relay", RelayURL: "http://127.0.0.1:1/v1", RelayModel: "other-model" });
+	fresh({ RelayURL: "http://127.0.0.1:1/v1", RelayModel: "other-model" });
 	surge.store.set("SiriLLM", JSON.stringify({ test: { ok: true, t: T, ms: 800, provider: "relay", model: "m" } }));
 	const stale = (await api("state")).status;
 	assert.equal(stale.test, "", "测试结果只对当时的服务商和模型有效");
@@ -137,65 +130,65 @@ test("state：version 没打包时是空字符串（面板显示「开发版」�
 });
 
 test("save：写入后立刻生效；多次保存合并；返回最新的面板信息；已保存的密钥不会被返回", async () => {
-	fresh({ Provider: "grok", GrokKey: "module-grok-key-123456" });
-	let view = await api("save", { set: { Provider: "claude", ClaudeKey: "sk-ant-secret-0123456789", ClaudeModel: "claude-opus-5-5", SystemPrompt: '你是"小助手"\n回答要短' } });
+	fresh({ RelayURL: "https://old.example.com/v1", RelayKey: "module-old-key-123456" });
+	let view = await api("save", { set: { RelayURL: "https://new.example.com", RelayKey: "sk-ant-secret-0123456789", RelayFormat: "anthropic", RelayModel: "claude-opus-5-5", SystemPrompt: '你是"小助手"\n回答要短' } });
 	assert.equal(view.ok, true);
-	assert.equal(view.values.Provider, "claude");
-	assert.equal(view.values.ClaudeModel, "claude-opus-5-5");
+	assert.equal(view.values.RelayURL, "https://new.example.com/v1");
+	assert.equal(view.values.RelayFormat, "anthropic");
+	assert.equal(view.values.RelayModel, "claude-opus-5-5");
 	assert.equal(view.values.SystemPrompt, '你是"小助手"\n回答要短');
-	assert.deepEqual(view.secrets.ClaudeKey, { hint: "sk-a…6789" });
+	assert.deepEqual(view.secrets.RelayKey, { hint: "sk-a…6789" });
 	assert.equal(view.config.ok, true);
 	assert.equal(view.config.model, "claude-opus-5-5");
-	assert.deepEqual([...view.saved].sort(), ["ClaudeKey", "ClaudeModel", "Provider", "SystemPrompt"]);
+	assert.deepEqual([...view.saved].sort(), ["RelayFormat", "RelayKey", "RelayModel", "RelayURL", "SystemPrompt"]);
 	assert.ok(!JSON.stringify(view).includes("sk-ant-secret"));
-	assert.ok(!JSON.stringify(view).includes("module-grok-key"));
+	assert.ok(!JSON.stringify(view).includes("module-old-key"));
 
 	view = await api("save", { set: { Timeout: "90" } });
 	assert.equal(view.values.Timeout, "90");
-	assert.equal(view.values.Provider, "claude", "之前保存的还在");
-	assert.equal(view.saved.length, 5);
-	assert.equal(readSettings().ClaudeKey, "sk-ant-secret-0123456789", "密钥存下来了，只是不会发回面板");
+	assert.equal(view.values.RelayFormat, "anthropic", "之前保存的还在");
+	assert.equal(view.saved.length, 6);
+	assert.equal(readSettings().RelayKey, "sk-ant-secret-0123456789", "密钥存下来了，只是不会发回面板");
 });
 
 test("save：校验时整批拒绝，一项都不保存；错误说明列出每一项", async () => {
-	fresh({ Provider: "grok" });
-	await api("save", { set: { GrokModel: "grok-3" } });
-	await rejects(api("save", { set: { GrokModel: "grok-4", Timeout: "5", GrokKey: "有 空格", Nope: "x" } }), 400, /最多等待的秒数要填 10 到 110[\s\S]*Grok 的密钥里有空格或中文[\s\S]*不认识的设置项：Nope/);
-	assert.deepEqual(readSettings(), { GrokModel: "grok-3" }, "已有的保存不受影响");
+	fresh({});
+	await api("save", { set: { RelayModel: "m-1" } });
+	await rejects(api("save", { set: { RelayModel: "m-2", Timeout: "5", RelayKey: "有 空格", Nope: "x" } }), 400, /最多等待的秒数要填 10 到 110[\s\S]*默认接口 的密钥里有空格或中文[\s\S]*不认识的设置项：Nope/);
+	assert.deepEqual(readSettings(), { RelayModel: "m-1" }, "已有的保存不受影响");
 	await rejects(api("save", { set: "oops" }), 400, /提交的内容格式不对/);
 	await rejects(api("save", { set: ["a"] }), 400, /提交的内容格式不对/);
 });
 
 test("save：remove 删掉保存项，这一项重新用模块参数；remove 不是数组或含未知名称时拒绝", async () => {
-	fresh({ Provider: "grok", GrokKey: "xai-abcdefghijkl", GrokModel: "module-model" });
-	await api("save", { set: { GrokModel: "panel-model", Timeout: "80" } });
-	assert.equal((await api("state")).values.GrokModel, "panel-model");
-	const view = await api("save", { remove: ["GrokModel"] });
-	assert.equal(view.values.GrokModel, "module-model");
+	fresh({ RelayURL: "https://a.com/v1", RelayKey: "sk-abcdefghijkl", RelayModel: "module-model" });
+	await api("save", { set: { RelayModel: "panel-model", Timeout: "80" } });
+	assert.equal((await api("state")).values.RelayModel, "panel-model");
+	const view = await api("save", { remove: ["RelayModel"] });
+	assert.equal(view.values.RelayModel, "module-model");
 	assert.equal(view.values.Timeout, "80");
 	assert.deepEqual(view.saved, ["Timeout"]);
 	await rejects(api("save", { remove: ["Nope"] }), 400, /要恢复的设置项不对/);
-	await rejects(api("save", { remove: "GrokModel" }), 400, /要恢复的设置项不对/);
+	await rejects(api("save", { remove: "RelayModel" }), 400, /要恢复的设置项不对/);
 	await rejects(api("save", { remove: ["toString"] }), 400, /要恢复的设置项不对/);
 	assert.deepEqual(readSettings(), { Timeout: "80" });
 });
 
 test("save：保存的空字符串盖住模块参数（关掉绘图、改回内置提示词）；密钥保存空字符串就是清除", async () => {
-	fresh({ Provider: "grok", GrokKey: "xai-abcdefghijkl", ImageProvider: "grok", SystemPrompt: "模块提示词" });
+	fresh({ RelayURL: "https://a.com/v1", RelayKey: "sk-abcdefghijkl", RelayModel: "m", ImageProvider: "relay", ImageModel: "flux", SystemPrompt: "模块提示词" });
 	assert.equal((await api("state")).config.image.ok, true);
-	const view = await api("save", { set: { ImageProvider: "", SystemPrompt: "", GrokKey: "" } });
+	const view = await api("save", { set: { ImageProvider: "", SystemPrompt: "", RelayKey: "" } });
 	assert.equal(view.values.ImageProvider, "");
 	assert.equal(view.config.image, null);
 	assert.equal(view.values.SystemPrompt, "");
-	assert.equal(view.secrets.GrokKey, null);
-	assert.equal(view.config.ok, false);
-	assert.equal(view.config.error, "Grok 的密钥没填。");
+	assert.equal(view.secrets.RelayKey, null);
+	assert.equal(view.config.ok, true, "免密钥自建接口清除密钥后仍然可用");
 });
 
-test("save：保存时把值整理成规范写法（别名、补 /v1、去 Bearer）", async () => {
+test("save：保存时把值整理成规范写法（别名、补 /v1、去 Bearer、off 转空）", async () => {
 	fresh({});
-	await api("save", { set: { Provider: "xai", RelayURL: " https://example.com ", RelayFormat: "Claude", GrokKey: "Bearer xai-abcdefghijkl" } });
-	assert.deepEqual(readSettings(), { Provider: "grok", RelayURL: "https://example.com/v1", RelayFormat: "anthropic", GrokKey: "xai-abcdefghijkl" });
+	await api("save", { set: { Provider: "默认接口", RelayURL: " https://example.com ", RelayFormat: "Claude", RelayKey: "Bearer sk-abcdefghijkl", ImageProvider: "off" } });
+	assert.deepEqual(readSettings(), { Provider: "relay", RelayURL: "https://example.com/v1", RelayFormat: "anthropic", RelayKey: "sk-abcdefghijkl", ImageProvider: "" });
 });
 
 /** 一个假的 OpenAI 兼容服务，记录收到的对话请求 */
@@ -207,11 +200,11 @@ async function chatServer(t, content = "pong 的回答") {
 
 test("test：用草稿里的设置问一句，不保存；带上系统提示词和当前时间；结果记下来（保存同样的设置后能看到）", async t => {
 	const up = await chatServer(t, "你好，我是测试里的模型。");
-	fresh({ Provider: "grok" });
-	const draft = { Provider: "relay", RelayURL: `${up.url}/v1`, RelayModel: "draft-model", RelayKey: "draft-key", SystemPrompt: "你是测试助手" };
+	fresh({});
+	const draft = { RelayURL: `${up.url}/v1`, RelayModel: "draft-model", RelayKey: "draft-key", SystemPrompt: "你是测试助手" };
 	const result = await api("test", { values: draft, prompt: "你好吗" });
 	assert.equal(result.ok, true);
-	assert.equal(result.label, "中转");
+	assert.equal(result.label, "默认接口");
 	assert.equal(result.model, "draft-model");
 	assert.equal(result.reply, "你好，我是测试里的模型。");
 	assert.ok(result.ms >= 0 && result.ms < 5000);
@@ -255,9 +248,9 @@ test("test：模型出错时返回原因并记为失败；配置不完整时不�
 	assert.equal((await api("state")).status.testOk, false);
 	assert.match((await api("state")).status.test, /^失败 · .* · 上游返回 401：密钥无效$/);
 
-	fresh({ Provider: "grok" });
+	fresh({});
 	const incomplete = await api("test", {});
-	assert.deepEqual(incomplete, { ok: false, error: "Grok 的密钥没填。" });
+	assert.deepEqual(incomplete, { ok: false, error: "接口地址没填，或不是以 http:// 或 https:// 开头。" });
 	assert.equal(surge.calls.length, 0);
 
 	await rejects(api("test", { values: { Timeout: "1" } }), 400, /最多等待的秒数/);
@@ -282,10 +275,10 @@ async function listServer(t, ids, status = 200) {
 	return up;
 }
 
-test("models：用草稿里的地址和密钥列出模型（去重排序）；自建中转还没填模型名也能列", async t => {
+test("models：用草稿里的地址和密钥列出模型（去重排序）；还没填模型名也能列", async t => {
 	const up = await listServer(t, ["gpt-b", "models/gpt-a", "gpt-b"]);
-	fresh({ Provider: "grok" });
-	const result = await api("models", { values: { Provider: "relay", RelayURL: `${up.url}/v1`, RelayKey: "list-key" }, target: "chat" });
+	fresh({});
+	const result = await api("models", { values: { RelayURL: `${up.url}/v1`, RelayKey: "list-key" }, target: "chat" });
 	assert.deepEqual(result, { ok: true, models: ["gpt-a", "gpt-b"], hidden: [] });
 	assert.equal(up.requests[0].url, "/v1/models");
 	assert.equal(up.requests[0].headers.authorization, "Bearer list-key");
@@ -293,29 +286,29 @@ test("models：用草稿里的地址和密钥列出模型（去重排序）；�
 	assert.deepEqual(readSettings(), {});
 });
 
-test("models：Claude 格式的中转用 x-api-key；官方服务商缺密钥时说清楚，不发请求", async t => {
+test("models：Claude 格式用 x-api-key；缺少接口地址时说清楚，不发请求", async t => {
 	const up = await listServer(t, ["claude-x"]);
 	fresh({});
-	const result = await api("models", { values: { Provider: "relay", RelayURL: `${up.url}/v1`, RelayFormat: "anthropic", RelayKey: "k", RelayModel: "m" } });
+	const result = await api("models", { values: { RelayURL: `${up.url}/v1`, RelayFormat: "anthropic", RelayKey: "k", RelayModel: "m" } });
 	assert.deepEqual(result.models, ["claude-x"]);
 	assert.equal(up.requests[0].url, "/v1/models?limit=1000");
 	assert.equal(up.requests[0].headers["x-api-key"], "k");
 
 	surge.reset();
-	const missing = await api("models", { values: { Provider: "claude" } });
-	assert.deepEqual(missing, { ok: false, error: "Claude 的密钥没填。" });
+	const missing = await api("models", {});
+	assert.deepEqual(missing, { ok: false, error: "接口地址没填，或不是以 http:// 或 https:// 开头。" });
 	assert.equal(surge.calls.length, 0);
 });
 
 test("models：给绘图列模型时用绘图服务商的地址和密钥（OpenAI 写法），绘图模型名没填也能列；没选绘图服务商时说明", async t => {
 	const up = await listServer(t, ["img-2", "img-1"]);
-	fresh({ Provider: "grok", GrokKey: "xai-abcdefghijkl" });
+	fresh({});
 	const result = await api("models", { target: "image", values: { ImageProvider: "relay", RelayURL: `${up.url}/v1`, RelayKey: "img-key" } });
 	assert.deepEqual(result.models, ["img-1", "img-2"]);
 	assert.equal(up.requests[0].headers.authorization, "Bearer img-key");
 
 	assert.deepEqual(await api("models", { target: "image" }), { ok: false, error: "还没有选绘图的服务商。" });
-	assert.deepEqual(await api("models", { target: "image", values: { ImageProvider: "openai" } }), { ok: false, error: "ChatGPT 的密钥没填，画图要用它。" });
+	assert.deepEqual(await api("models", { target: "image", values: { ImageProvider: "relay" } }), { ok: false, error: "画图用的接口地址没填，或不是以 http:// 或 https:// 开头。" });
 });
 
 test("models：上游报错时返回原因；策略来自草稿", async t => {
@@ -338,10 +331,10 @@ const imageDraft = up => ({ ImageProvider: "relay", ImageModel: "img-model", Rel
 test("draw：用草稿画一张图，返回图片内容、格式、尺寸、大小；请求里是你写的描述；不保存", async t => {
 	const png = fakePng(640, 480, 2000);
 	const up = await imageServer(t, png);
-	fresh({ Provider: "grok" });
+	fresh({});
 	const result = await api("draw", { values: imageDraft(up), prompt: "a red fox" });
 	assert.equal(result.ok, true);
-	assert.deepEqual([result.label, result.model, result.mime, result.width, result.height, result.size], ["中转", "img-model", "image/png", 640, 480, png.length]);
+	assert.deepEqual([result.label, result.model, result.mime, result.width, result.height, result.size], ["默认接口", "img-model", "image/png", 640, 480, png.length]);
 	assert.equal(result.b64, bytesToBase64(png));
 	assert.equal(up.requests[0].body.prompt, "a red fox");
 	assert.equal(up.requests[0].body.model, "img-model");
@@ -352,14 +345,14 @@ test("draw：用草稿画一张图，返回图片内容、格式、尺寸、大�
 
 test("draw：不写描述就画小企鹅；等待时间固定不超过 55 秒；对话配置不完整也能测绘图", async t => {
 	const up = await imageServer(t, fakePng(64, 64));
-	fresh({ Provider: "claude" });
+	fresh({});
 	await api("draw", { values: imageDraft(up) });
 	assert.match(up.requests[0].body.prompt, /baby penguin/);
 	assert.equal(surge.calls[0].timeout, 55);
 });
 
 test("draw：图片太大、格式认不出、上游报错、没选绘图服务商、绘图配置有问题，都说清楚原因", async t => {
-	fresh({ Provider: "grok" });
+	fresh({});
 	const huge = await imageServer(t, fakePng(64, 64, MAX_IMAGE_BYTES));
 	const tooBig = await api("draw", { values: imageDraft(huge) });
 	assert.equal(tooBig.ok, false);
@@ -374,48 +367,25 @@ test("draw：图片太大、格式认不出、上游报错、没选绘图服务�
 	assert.match((await api("draw", { values: imageDraft(broken) })).error, /上游返回 500：画图服务挂了/);
 
 	assert.deepEqual(await api("draw", {}), { ok: false, error: "还没有选绘图的服务商。" });
-	assert.deepEqual(await api("draw", { values: { ImageProvider: "grok" } }), { ok: false, error: "Grok 的密钥没填，画图要用它。" });
+	assert.deepEqual(await api("draw", { values: { ImageProvider: "relay" } }), { ok: false, error: "画图用的接口地址没填，或不是以 http:// 或 https:// 开头。" });
 	await rejects(api("draw", { values: { ImageProvider: "claude" } }), 400, /绘图只支持/);
 });
 
-test("balance：重新查余额（忽略缓存）并给出新的账号名；不能查余额的服务商返回 null", async t => {
-	let amount = "88.80";
-	const up = await startFakeProvider({ other: () => ({ body: { is_available: true, balance_infos: [{ currency: "CNY", total_balance: amount }] } }) });
-	t.after(() => up.close());
-	fresh({ Provider: "deepseek", DeepSeekKey: "sk-ds-1234567890abcdef" });
-	surge.route = url => url.replace("https://api.deepseek.com", up.url);
-
-	assert.deepEqual(await api("balance"), { ok: true, balance: "¥88.80", accountName: "deepseek-flash · ¥88.80" });
-	assert.equal((await api("state")).status.balance, "¥88.80", "state 只读缓存，不发请求");
-	assert.equal(up.requests.length, 1);
-	amount = "66.00";
-	assert.deepEqual(await api("balance"), { ok: true, balance: "¥66.00", accountName: "deepseek-flash · ¥66.00" });
-	assert.equal(up.requests.length, 2, "每次都重新查");
-	surge.route = url => url;
-
-	fresh({ Provider: "claude", ClaudeKey: "sk-ant-abcdefghijk" });
-	assert.deepEqual(await api("balance"), { ok: true, balance: null });
-	fresh({ Provider: "grok" });
-	assert.deepEqual(await api("balance"), { ok: true, balance: null });
-	assert.equal(surge.calls.length, 0);
-});
-
 test("reset 清掉面板里保存的全部设置，改回用模块参数；clear-stats 只清统计，不动设置", async () => {
-	fresh({ Provider: "grok", GrokKey: "xai-abcdefghijkl" });
-	await api("save", { set: { Provider: "claude", ClaudeKey: "sk-ant-abcdefghijk" } });
-	surge.store.set("SiriLLM", JSON.stringify({ ok: 2, fail: 1, last: { ok: true, kind: "text", t: 1, ms: 1, chars: 1 }, balance: { id: "x", text: "¥1.00", t: 1 }, images: ["a"] }));
+	fresh({ RelayURL: "https://a.com/v1", RelayKey: "sk-abcdefghijkl", RelayModel: "m1" });
+	await api("save", { set: { RelayModel: "m2", Timeout: "75" } });
+	surge.store.set("SiriLLM", JSON.stringify({ ok: 2, fail: 1, last: { ok: true, kind: "text", t: 1, ms: 1, chars: 1 }, images: ["a"] }));
 
 	let view = await api("clear-stats");
 	assert.deepEqual(view.stats, { ok: 0, fail: 0, passed: 0, total: 0, rate: null, average: "" });
 	assert.deepEqual(view.history, []);
-	assert.equal(view.values.Provider, "claude", "设置还在");
+	assert.equal(view.values.RelayModel, "m2", "设置还在");
 	const state = readState();
 	assert.deepEqual([state.ok, state.fail, state.last, state.test], [0, 0, undefined, undefined]);
-	assert.deepEqual(state.balance, { id: "x", text: "¥1.00", t: 1 }, "余额缓存和图片不动");
 	assert.deepEqual(state.images, ["a"]);
 
 	view = await api("reset");
-	assert.equal(view.values.Provider, "grok");
+	assert.equal(view.values.RelayModel, "m1");
 	assert.deepEqual(view.saved, []);
 	assert.deepEqual(readSettings(), {});
 });
@@ -431,7 +401,7 @@ test("handleApi：不存在的操作 404；请求体不是 JSON / 不是对象�
 	await rejects(handleApi("state", '"text"'), 400, /格式不对/);
 	assert.equal((await handleApi("state", "")).ok, true);
 	assert.equal((await handleApi("state", undefined)).ok, true);
-	assert.deepEqual(ACTION_NAMES, ["state", "save", "test", "models", "draw", "balance", "reset", "clear-stats"]);
+	assert.deepEqual(ACTION_NAMES, ["state", "save", "test", "models", "draw", "reset", "clear-stats"]);
 });
 
 test("密钥只进不出：不管调哪个接口、成功还是失败，响应里都不会出现已保存或刚提交的密钥", async t => {
@@ -442,7 +412,7 @@ test("密钥只进不出：不管调哪个接口、成功还是失败，响应�
 		other: () => ({ body: { data: [{ id: "m1" }] } }),
 	});
 	t.after(() => up.close());
-	fresh({ Provider: "relay", RelayURL: `${up.url}/v1`, RelayModel: "m", RelayKey: secret, ImageProvider: "relay", ImageModel: "i" });
+	fresh({ RelayURL: `${up.url}/v1`, RelayModel: "m", RelayKey: secret, ImageProvider: "relay", ImageModel: "i" });
 	const responses = [
 		await api("state"),
 		await api("save", { set: { RelayKey: `${secret}-new`, Timeout: "70" } }),
@@ -451,7 +421,6 @@ test("密钥只进不出：不管调哪个接口、成功还是失败，响应�
 		await api("models", { values: { RelayKey: `${secret}-draft2` } }),
 		await api("models", { target: "image" }),
 		await api("draw", {}),
-		await api("balance"),
 		await api("clear-stats"),
 		buildView(),
 		await api("save", { set: { RelayKey: "k".repeat(401) } }).catch(error => ({ error: error.message })),
@@ -465,7 +434,7 @@ test("密钥只进不出：不管调哪个接口、成功还是失败，响应�
 });
 
 test("save：创作提示词保存后立刻生效，保存空字符串就是改回内置的（盖住模块参数里填的）", async () => {
-	fresh({ Provider: "grok", GrokKey: "xai-abcdefghijkl", ComposePrompt: "模块里的创作提示词" });
+	fresh({ RelayURL: "https://a.com/v1", RelayKey: "sk-abcdefghijkl", RelayModel: "m", ComposePrompt: "模块里的创作提示词" });
 	assert.equal((await api("state")).values.ComposePrompt, "模块里的创作提示词");
 	assert.equal(resolveConfig(loadArgs()).composePrompt, "模块里的创作提示词");
 
@@ -528,11 +497,11 @@ test("save：面板里的开关盖住模块参数：模块参数关着，面板�
 
 test("save：视觉智能提示词保存后立刻生效，空字符串表示改回内置的", async () => {
 	fresh({ VisionPrompt: "模块里的识图提示词" });
-	assert.equal(resolveConfig({ ...loadArgs(), Provider: "grok", GrokKey: "k" }).visionPrompt, "模块里的识图提示词");
+	assert.equal(resolveConfig({ ...loadArgs(), RelayURL: "https://a.com/v1", RelayModel: "m" }).visionPrompt, "模块里的识图提示词");
 	let view = await api("save", { set: { VisionPrompt: "面板里的\"识图\"提示词\n第二行" } });
 	assert.equal(view.values.VisionPrompt, "面板里的\"识图\"提示词\n第二行");
 	view = await api("save", { set: { VisionPrompt: "" } });
-	assert.equal(resolveConfig({ ...loadArgs(), Provider: "grok", GrokKey: "k" }).visionPrompt, DEFAULT_VISION_PROMPT);
+	assert.equal(resolveConfig({ ...loadArgs(), RelayURL: "https://a.com/v1", RelayModel: "m" }).visionPrompt, DEFAULT_VISION_PROMPT);
 	await rejects(api("save", { set: { VisionPrompt: "x".repeat(8001) } }), 400, /视觉智能提示词太长了/);
 });
 

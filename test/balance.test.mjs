@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { surge } from "./surge-global.mjs";
 import { cachedBalance, getBalance, supportsBalance } from "../src/balance.mjs";
-import { resolveConfig } from "../src/config.mjs";
 import { startFakeProvider } from "./helpers.mjs";
 
-const deepseek = (key = "sk-ds-1234567890") => resolveConfig({ Provider: "deepseek", DeepSeekKey: key });
+const deepseek = (key = "sk-ds-1234567890") => ({ ok: true, provider: "deepseek", key });
 const balanceBody = (...infos) => ({ is_available: true, balance_infos: infos });
 const cny = total => ({ currency: "CNY", total_balance: total, granted_balance: "0.00", topped_up_balance: total });
 
@@ -20,8 +19,8 @@ async function fakeDeepSeek(t, handler) {
 
 test("supportsBalance：目前只有 DeepSeek", () => {
 	assert.equal(supportsBalance(deepseek()), true);
-	assert.equal(supportsBalance(resolveConfig({ GrokKey: "k" })), false);
-	assert.equal(supportsBalance(resolveConfig({ Provider: "claude", ClaudeKey: "k" })), false);
+	assert.equal(supportsBalance({ provider: "relay", key: "k" }), false);
+	assert.equal(supportsBalance({ provider: "custom:ab12cd", key: "k" }), false);
 });
 
 test("DeepSeek：请求地址与认证头正确，余额格式化成 ¥110.00", async t => {
@@ -74,7 +73,7 @@ test("查询失败时退回上一次的结果；一次都没成功过就返回 u
 	assert.equal(await getBalance(deepseek(), { force: true }), "¥42.00", "失败时用缓存");
 
 	const before = surge.calls.length;
-	assert.equal(await getBalance(resolveConfig({ GrokKey: "k" })), undefined);
+	assert.equal(await getBalance({ provider: "relay", key: "k" }), undefined);
 	assert.equal(surge.calls.length, before);
 });
 
@@ -98,7 +97,7 @@ test("cachedBalance：只读缓存、不发请求；换了密钥、不支持的�
 	await getBalance(deepseek());
 	assert.equal(cachedBalance(deepseek()), "¥42.00");
 	assert.equal(cachedBalance(deepseek("sk-other-key-0000")), undefined, "缓存是另一把密钥的");
-	assert.equal(cachedBalance(resolveConfig({ GrokKey: "k" })), undefined);
+	assert.equal(cachedBalance({ provider: "relay", key: "k" }), undefined);
 	assert.equal(cachedBalance({ ...deepseek(), key: "" }), undefined);
 	assert.equal(up.requests.length, 1, "后面没有再发过请求");
 });

@@ -87,10 +87,10 @@ test("请求脚本（打包后）：追问发往带会话号的地址，取回�
 
 test("请求脚本（打包后）：配置有问题时显示原因；看不懂的请求原样放行", async () => {
 	const surge = createSurge();
-	const out = await runBundle("SiriLLM.request.js", { surge, body: ask, argument: argString({ Provider: "claude" }) });
-	assert.equal(joinDeltas(parseFrames(out.response.body)).json.content, "还没配置好\n原因：Claude 的密钥（ClaudeKey）没填。\n处理：请在 Surge 的模块参数里补上。");
+	const out = await runBundle("SiriLLM.request.js", { surge, body: ask, argument: argString({}) });
+	assert.equal(joinDeltas(parseFrames(out.response.body)).json.content, "还没配置好\n原因：接口地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。\n处理：请在 Surge 的模块参数里补上。");
 	// 沙盒里创建的对象原型不同，deepEqual 会误报，所以比较序列化结果
-	const passThrough = await runBundle("SiriLLM.request.js", { surge, body: { hello: 1 }, argument: argString({ Provider: "grok", GrokKey: "k" }) });
+	const passThrough = await runBundle("SiriLLM.request.js", { surge, body: { hello: 1 }, argument: argString({ RelayURL: "https://a.com/v1", RelayModel: "m" }) });
 	assert.equal(JSON.stringify(passThrough), "{}");
 	assert.equal(surge.notifications.length, 1, "配置有问题显示在 Siri 里不弹通知；放行才弹一条");
 	assert.equal(surge.notifications[0].title, "Siri 大模型");
@@ -142,19 +142,16 @@ test("画图（打包后）：超过 3 MB 的大图分块存下（每块不超�
 	assert.ok(Buffer.from(served.response.body).equals(Buffer.from(png)));
 });
 
-test("账号信息脚本（打包后）：账号名换成模型名和余额，id 沿用 JWT 里的值", async t => {
-	const up = await startFakeProvider({ other: () => ({ body: { is_available: true, balance_infos: [{ currency: "CNY", total_balance: "88.80" }] } }) });
-	t.after(() => up.close());
+test("账号信息脚本（打包后）：账号名换成模型名，id 沿用 JWT 里的值", async () => {
 	const surge = createSurge();
-	surge.route = url => url.replace("https://api.deepseek.com", up.url);
 	const token = `h.${Buffer.from(JSON.stringify({ sub: "1793813883774883824" })).toString("base64url")}.s`;
 	const out = await runBundle("SiriLLM.account.js", {
 		surge,
 		url: "https://oauth2-open.qianwen.com/gateway/oauth2/me",
 		headers: { authorization: `Bearer ${token}` },
-		argument: argString({ Provider: "deepseek", DeepSeekKey: "sk-ds-1234567890" }),
+		argument: argString({ RelayURL: "https://a.com/v1", RelayKey: "sk-1234567890", RelayModel: "claude-sonnet-4-5" }),
 	});
-	assert.deepEqual(JSON.parse(out.response.body), { id: "1793813883774883824", name: "deepseek-flash · ¥88.80" });
+	assert.deepEqual(JSON.parse(out.response.body), { id: "1793813883774883824", name: "claude-sonnet-4-5" });
 });
 
 test("面板脚本（打包后）：自动刷新不发对话请求，点刷新才测试", async t => {
@@ -235,7 +232,7 @@ test("设置面板（打包后）：入口直接跳到面板页；页面脚本�
 	await panel.settle();
 	assert.equal(panel.toast().textContent, "已保存");
 	assert.deepEqual(JSON.parse(surge.store.get("SiriLLMSettings")), { RelayModel: "bundle-model-b" });
-	assert.equal(panel.app.querySelector(".sub").textContent, "中转 · bundle-model-b");
+	assert.equal(panel.app.querySelector(".sub").textContent, "默认接口 · bundle-model-b");
 	assert.equal(panel.value("关于", "版本"), version, "打包时把 package.json 里的版本号放进了面板");
 	assert.ok(!panel.dump().includes("bundle-secret-key"), "页面里没有密钥明文");
 });
@@ -258,19 +255,16 @@ test("设置面板（打包后）：没有令牌或令牌错误时页面给 403�
 });
 
 test("密钥不会出现在任何日志里（五个脚本、日志开到最详细也一样）", async t => {
-	const holder = {};
 	const up = await startFakeProvider({
 		chat: () => ({ body: toolCall({ prompt: "p", caption: "c" }) }),
 		image: () => ({ body: { data: [{ b64_json: bytesToBase64(fakePng(64, 64)) }] } }),
-		other: () => ({ body: { is_available: true, balance_infos: [{ currency: "CNY", total_balance: "1.00" }] } }),
+		other: () => ({ body: { data: [{ id: "m1" }] } }),
 	});
-	holder.url = up.url;
 	t.after(() => up.close());
 	const secret = "sk-SECRET-1234567890abcdef";
-	const argument = argString({ Provider: "deepseek", DeepSeekKey: secret, ImageProvider: "relay", RelayURL: `${up.url}/v1`, RelayKey: secret, ImageModel: "img", LogLevel: "ALL" });
+	const argument = argString({ RelayURL: `${up.url}/v1`, RelayKey: secret, RelayModel: "m1", ImageProvider: "relay", ImageModel: "img", LogLevel: "ALL" });
 	const logs = [];
 	const surge = createSurge();
-	surge.route = url => url.replace("https://api.deepseek.com", up.url);
 	const out = await runBundle("SiriLLM.request.js", { surge, logs, body: ask, argument });
 	const url = parseFrames(out.response.body).find(f => f.event.endsWith("images[].added")).data["session.response.choices[].items[].image_generator_call.images[].added"].image.url;
 	await runBundle("SiriLLM.image.js", { surge, logs, url, argument });
@@ -282,9 +276,9 @@ test("密钥不会出现在任何日志里（五个脚本、日志开到最详�
 	const link = webResponses[0].response.headers.Location;
 	const webToken = new URL(link).searchParams.get("t");
 	webResponses.push(await runBundle("SiriLLM.web.js", { surge, logs, argument, method: "GET", url: link }));
-	for (const action of ["state", "test", "models", "draw", "balance", "save", "state"]) webResponses.push(await webCall(surge, action, { logs, argument, token: webToken }));
-	assert.equal(webResponses.at(-3).response.status, 200);
-	assert.ok(JSON.parse(webResponses.at(-1).response.body).secrets.DeepSeekKey, "状态里知道密钥已填写");
+	for (const action of ["state", "test", "models", "draw", "save", "state"]) webResponses.push(await webCall(surge, action, { logs, argument, token: webToken }));
+	assert.equal(webResponses.at(-2).response.status, 200);
+	assert.ok(JSON.parse(webResponses.at(-1).response.body).secrets.RelayKey, "状态里知道密钥已填写");
 	assert.ok(!JSON.stringify(webResponses).includes("SECRET"), "设置面板的响应里出现了密钥");
 	assert.ok(!JSON.stringify(webResponses).includes("1234567890abcdef"), "设置面板的响应里出现了密钥的一部分");
 	assert.ok(!logs.join(" ").includes(webToken), "日志里出现了面板令牌");
@@ -315,7 +309,7 @@ test("Surge（打包后）：模块参数只填中转地址和密钥（模型留
 	const surge = createSurge();
 	const argument = argString({ Provider: "relay", RelayURL: up.url, RelayKey: "sk-surge", RelayModel: "" });
 	const panel = await runBundle("SiriLLM.panel.js", { surge, argument, trigger: "auto-interval" });
-	assert.match(panel.content, /对话 {2}中转 · surge-auto-model/);
+	assert.match(panel.content, /对话 {2}默认接口 · surge-auto-model/);
 	assert.match(panel.content, /模型 {2}自动获取 · 共 2 个/);
 	const out = await runBundle("SiriLLM.request.js", { surge, body: ask, argument });
 	assert.equal(joinDeltas(parseFrames(out.response.body)).json.content, "Surge自动=surge-auto-model");

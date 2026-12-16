@@ -36,9 +36,8 @@ export function client(boot) {
 	let toastTimer = 0;
 	/** 只属于界面的临时状态 */
 	const newList = () => ({ sig: "", status: "idle", models: [], hidden: [], error: "", autoPicked: false, timer: 0, seq: 0 });
-	const ui = { page: "overview", open: {}, promptMode: {}, testText: "", testResult: null, testBusy: false, drawText: "", drawResult: null, drawBusy: false, balanceBusy: false, sheet: null, modelList: { chat: newList(), image: newList() } };
-	const autoSlots = { chat: null, image: null };
-	const modelInputs = { chat: null, image: null };
+	const ui = { page: "overview", open: {}, promptMode: {}, testText: "", testResult: null, testBusy: false, drawText: "", drawResult: null, drawBusy: false, sheet: null, modelList: { chat: newList(), image: newList() }, manualModel: { chat: false, image: false } };
+	const modelSlots = { chat: null, image: null };
 
 	/** 要当成元素属性（而不是网页标签属性）来设置的几项，它们的当前值和用户的操作有关 */
 	const LIVE = new Set(["value", "disabled", "selected"]);
@@ -375,19 +374,18 @@ export function client(boot) {
 		const { config, status } = view;
 		const item = savedProvider();
 		const key = view.secrets[keyName(item)];
-		const blank = item.relay ? "未填写（中转可以不填）" : item.custom ? "未填写（可以不填）" : "未填写";
-		const rows = item.missing ? [] : [staticRow("密钥", key ? "已填写" + (key.hint ? " " + key.hint : "") : blank, key || keyOptional(item) ? "" : "bad")];
+		const url = config.baseURL || (item.relay ? saved("RelayURL") : item.custom ? saved(fieldName(item.cid, "URL")) : "");
+		const rows = item.missing ? [] : [staticRow("接口地址", url || "未填写", url ? "" : "bad"), staticRow("密钥", key ? "已填写" + (key.hint ? " " + key.hint : "") : "未填写（免密钥可留空）")];
 		if (config.autoModel) rows.push(staticRow("模型来源", "已自动从网站获取（可在模型页切换）"));
-		if (status.balanceSupported) rows.push(row(label("余额"), h("span", { class: "value" }, ui.balanceBusy ? "查询中……" : status.balance || "查不到"), linkButton("刷新", refreshBalance)));
 		rows.push(staticRow("设置页账号名", status.accountName));
 		rows.push(staticRow("绘图", config.image ? (config.image.ok ? config.image.label + SEP + config.image.model : config.image.error) : "未启用", config.image && !config.image.ok ? "bad" : ""));
 		if (status.test) rows.push(staticRow("最近测试", status.test, status.testOk ? "good" : "bad"));
 		return card(
 			{},
-			h("div", { class: "hero" }, modelChip(item, config), grow(h("p", { class: "eyebrow" }, config.label || "还没选好服务商"), h("p", { class: "big" }, config.model || "没有模型")), badge(config.ok ? "已就绪" : "未配置", config.ok ? "good" : "bad")),
+			h("div", { class: "hero" }, modelChip(item, config), grow(h("p", { class: "eyebrow" }, config.label || "还没选好服务商"), h("p", { class: "big" }, config.model || "未选择模型")), badge(config.ok ? "已就绪" : "未配置", config.ok ? "good" : "bad")),
 			config.ok ? null : h("div", { class: "banner bad" }, icon("alert", 18), h("span", {}, config.error)),
 			list(rows),
-			actionRow(button({ text: "测试连接", primary: true, busy: ui.testBusy, onclick: runTest }), button({ text: "模型设置", onclick: () => go("models") })),
+			actionRow(button({ text: "测试连接", primary: true, busy: ui.testBusy, onclick: runTest }), button({ text: "配置模型", onclick: () => go("models") })),
 			ui.testBusy ? wait("正在等待模型回答，最多 50 秒。") : ui.testResult ? testResultRow(ui.testResult) : null,
 		);
 	};
@@ -395,7 +393,7 @@ export function client(boot) {
 	const tile = (name, value, note, extra) => h("div", { class: "tile" }, h("p", { class: "k" }, name), h("p", { class: "v" }, value), extra || null, h("p", { class: "s" }, note));
 
 	const statsCard = () => {
-		const { stats, status } = view;
+		const { stats } = view;
 		const rate = stats.rate;
 		return card(
 			{ title: "数据" },
@@ -403,8 +401,8 @@ export function client(boot) {
 				"div",
 				{ class: "stats" },
 				tile("成功率", rate === null ? "—" : rate + "%", stats.total ? "成功 " + stats.ok + " 次" + SEP + "失败 " + stats.fail + " 次" : "还没有请求", rate === null ? null : meter(rate, rate >= 90 ? "good" : rate >= 60 ? "warn" : "bad")),
-				tile("请求", String(stats.total), "原样交给千问 " + stats.passed + " 次"),
-				tile("余额", status.balance || "—", status.balanceSupported ? "在上面可以刷新" : "这家服务商查不了"),
+				tile("已接管", String(stats.total), stats.total ? "成功 " + stats.ok + SEP + "失败 " + stats.fail : "由你的模型处理"),
+				tile("已放行", String(stats.passed), "原样交给千问"),
 				tile("平均耗时", stats.average || "—", "最近成功的请求"),
 			),
 		);
@@ -461,18 +459,14 @@ export function client(boot) {
 		const extra = item.custom ? val(fieldName(item.cid, "UserAgent")) + "\0" + val(fieldName(item.cid, "Headers")) : "";
 		return [target, item.id, fmt, providerUrl(item), keyTag, val("Policy"), extra].join("\0");
 	};
-	/** 什么条件下自动去网站拉取模型：填写地址或密钥时只要地址有效就拉；打开页面或切服务商时，有密钥（或中转模型留空）才拉，避免未填密钥的模板报错 */
+	/** 什么条件下自动去网站拉取模型：填写地址或密钥时只要地址有效就拉；打开页面或切服务商时，有密钥（或默认接口模型留空）才拉，避免未填密钥的模板报错 */
 	const canAutoFetch = (target, reason) => {
 		if (!view) return false;
 		const item = modelTargetItem(target);
 		if (!item || item.missing || item.format === "azure") return false;
-		const hasKey = providerHasKey(item);
-		if (item.relay || item.custom) {
-			if (!isValidBaseUrl(providerUrl(item))) return false;
-			if (reason === "view") return hasKey || (item.relay && !val(modelTargetField(target)));
-			return true;
-		}
-		return hasKey;
+		if (!isValidBaseUrl(providerUrl(item))) return false;
+		if (reason === "view") return providerHasKey(item) || (item.relay && !val(modelTargetField(target)));
+		return true;
 	};
 	const cancelAutoFetch = target => {
 		for (const key of target ? [target] : ["chat", "image"]) {
@@ -484,6 +478,8 @@ export function client(boot) {
 		cancelAutoFetch();
 		ui.modelList.chat = newList();
 		ui.modelList.image = newList();
+		ui.manualModel.chat = false;
+		ui.manualModel.image = false;
 	};
 	const flushAutoFetch = target => {
 		const st = ui.modelList[target];
@@ -501,7 +497,7 @@ export function client(boot) {
 		if (!canAutoFetch(target, reason)) {
 			if (st.sig !== sig) {
 				Object.assign(st, { sig, status: "idle", models: [], hidden: [], error: "", autoPicked: false });
-				syncAutoBox(target);
+				syncModelBox(target);
 			}
 			return;
 		}
@@ -521,12 +517,12 @@ export function client(boot) {
 		if (!force && st.sig === sig && st.status === "ok") return { ok: true, models: st.models, hidden: st.hidden };
 		const seq = ++st.seq;
 		Object.assign(st, { sig, status: "loading", error: "", autoPicked: false });
-		syncAutoBox(target);
+		syncModelBox(target);
 		const result = await api("models", { values: draft, target });
 		if (!view || st.seq !== seq || modelSourceSig(target) !== sig) return result;
 		if (!result.ok) {
 			Object.assign(st, { status: "error", models: [], hidden: [], error: result.error || "获取失败。" });
-			syncAutoBox(target);
+			syncModelBox(target);
 			return result;
 		}
 		const found = result.models || [];
@@ -538,70 +534,113 @@ export function client(boot) {
 			if (mName && !val(mName) && first) {
 				edit(mName, first);
 				autoPicked = true;
-				if (modelInputs[target]) modelInputs[target].value = first;
 			}
 		}
 		Object.assign(st, { status: "ok", models: found, hidden, error: "", autoPicked });
-		syncAutoBox(target);
+		syncModelBox(target);
 		return result;
 	}
-	function buildAutoContent(target) {
+	/** 统一的模型选择区：获取到列表后直接显示为单个下拉选择器（附搜索 / 刷新 / 手填）；未获取、失败或手动模式下显示输入框与状态提示 */
+	function buildModelContent(target) {
 		const item = modelTargetItem(target);
-		if (!item || item.missing || item.format === "azure") return [];
+		if (!item || item.missing) return [];
+		const mName = modelTargetField(target);
+		if (item.format === "azure") return [textRow({ title: "部署名", name: mName, placeholder: "必填" })];
 		const st = ui.modelList[target];
 		const sig = modelSourceSig(target);
 		const fresh = st.sig === sig ? st : null;
-		if (!fresh || fresh.status === "idle") {
-			if (!item.relay && !item.custom) return [];
-			const urlOk = isValidBaseUrl(providerUrl(item));
-			const text = urlOk ? (providerHasKey(item) ? "将自动获取网站上的模型列表" : "填写密钥后会自动获取模型，也可直接获取") : "填好地址和密钥后，会自动获取网站上的模型列表";
-			return [h("div", { class: "row auto-status" }, h("span", { class: "auto-msg" }, text), urlOk ? linkButton("获取模型", () => fetchModels(target, { force: true, auto: true })) : null)];
-		}
-		if (fresh.status === "loading") return [wait("正在自动获取网站上的模型……")];
-		if (fresh.status === "error") {
-			const hint = (item.relay || item.custom) && !providerHasKey(item) ? "（填好密钥后会自动重试）" : "";
-			return [h("div", { class: "row auto-status" }, h("span", { class: "auto-msg bad" }, "获取模型失败：" + fresh.error + hint), linkButton("重试", () => fetchModels(target, { force: true, auto: true })))];
-		}
-		const pool = fresh.models.length ? fresh.models : fresh.hidden;
-		if (!pool.length) {
-			return [h("div", { class: "row auto-status" }, h("span", { class: "auto-msg" }, "网站没有返回可用模型，请手动填写"), linkButton("刷新", () => fetchModels(target, { force: true, auto: true })))];
-		}
-		const mName = modelTargetField(target);
-		const cur = val(mName);
-		const shown = pool.slice(0, 300);
-		const inList = cur && shown.includes(cur);
-		const options = [...(!inList ? [h("option", { value: cur || "", selected: true, disabled: !cur ? true : null }, cur || "从 " + pool.length + " 个模型中选择……")] : []), ...shown.map(id => h("option", { value: id, selected: id === cur }, id))];
-		const select = h(
-			"select",
-			{
-				"aria-label": "可用模型",
-				onchange: () => {
-					if (!select.value) return;
-					edit(mName, select.value);
-					if (modelInputs[target]) modelInputs[target].value = select.value;
-					st.autoPicked = false;
-					syncAutoBox(target);
+		const pool = fresh && fresh.status === "ok" ? (fresh.models.length ? fresh.models : fresh.hidden) : [];
+		if (pool.length > 0 && !ui.manualModel[target]) {
+			const cur = val(mName);
+			const shown = pool.slice(0, 300);
+			const inList = cur && shown.includes(cur);
+			const options = [...(!inList ? [h("option", { value: cur || "", selected: true, disabled: !cur ? true : null }, cur || "从 " + pool.length + " 个模型中选择……")] : []), ...shown.map(id => h("option", { value: id, selected: id === cur }, id))];
+			const select = h(
+				"select",
+				{
+					"aria-label": "模型",
+					onchange: () => {
+						if (!select.value) return;
+						edit(mName, select.value);
+						st.autoPicked = false;
+						syncModelBox(target);
+					},
 				},
+				options,
+			);
+			const summary =
+				target === "chat"
+					? "已获取 " + fresh.models.length + " 个模型" + (fresh.hidden.length ? "（另 " + fresh.hidden.length + " 个非对话）" : "") + (fresh.autoPicked ? " · 已自动选用" : "")
+					: "已获取 " + pool.length + " 个模型" + (fresh.autoPicked ? " · 已自动选用" : "");
+			return [
+				h("div", { class: "row chevron" }, label("模型"), h("span", { class: "value" }, cur || "共 " + pool.length + " 个，点此选择"), select),
+				h(
+					"div",
+					{ class: "row auto-status" },
+					h("span", { class: "auto-msg good" }, summary),
+					h(
+						"div",
+						{ class: "auto-actions" },
+						linkButton("搜索", () => pickModel(target)),
+						linkButton("刷新", () => fetchModels(target, { force: true, auto: true })),
+						linkButton("手填", () => {
+							ui.manualModel[target] = true;
+							syncModelBox(target);
+						}),
+					),
+				),
+			];
+		}
+		const inputRow = textRow({
+			title: "模型",
+			name: mName,
+			placeholder: "留空自动获取或手填",
+			after: linkButton("选择", () => pickModel(target)),
+			onedit: () => {
+				ui.modelList[target].autoPicked = false;
 			},
-			options,
-		);
-		const summary = "已获取 " + fresh.models.length + " 个模型" + (fresh.hidden.length ? "（另 " + fresh.hidden.length + " 个非对话）" : "") + (fresh.autoPicked ? " · 已自动选用" : "");
-		return [
-			h("div", { class: "row chevron" }, label("可用模型"), h("span", { class: "value" }, inList ? cur : "共 " + pool.length + " 个，点此选择"), select),
-			h("div", { class: "row auto-status" }, h("span", { class: "auto-msg good" }, summary), h("div", { class: "auto-actions" }, linkButton("搜索", () => pickModel(target)), linkButton("刷新", () => fetchModels(target, { force: true, auto: true })))),
-		];
+		});
+		let statusRow;
+		if (fresh && fresh.status === "loading") {
+			statusRow = wait("正在自动获取网站上的模型……");
+		} else if (fresh && fresh.status === "error") {
+			const hint = !providerHasKey(item) ? "（填好密钥后会自动重试）" : "";
+			statusRow = h("div", { class: "row auto-status" }, h("span", { class: "auto-msg bad" }, "获取模型失败：" + fresh.error + hint), linkButton("重试", () => fetchModels(target, { force: true, auto: true })));
+		} else if (fresh && fresh.status === "ok" && pool.length > 0) {
+			statusRow = h(
+				"div",
+				{ class: "row auto-status" },
+				h("span", { class: "auto-msg good" }, "已获取 " + pool.length + " 个模型（手动输入中）"),
+				h(
+					"div",
+					{ class: "auto-actions" },
+					linkButton("下拉选择", () => {
+						ui.manualModel[target] = false;
+						syncModelBox(target);
+					}),
+					linkButton("刷新", () => fetchModels(target, { force: true, auto: true })),
+				),
+			);
+		} else if (fresh && fresh.status === "ok") {
+			statusRow = h("div", { class: "row auto-status" }, h("span", { class: "auto-msg" }, "网站没有返回可用模型，请手动填写"), linkButton("刷新", () => fetchModels(target, { force: true, auto: true })));
+		} else {
+			const urlOk = isValidBaseUrl(providerUrl(item));
+			const text = urlOk ? (providerHasKey(item) ? "填好后会自动获取网站上的模型" : "填写密钥后自动获取，免密钥可直接获取") : "填好接口地址和密钥后，会自动获取网站上的模型";
+			statusRow = h("div", { class: "row auto-status" }, h("span", { class: "auto-msg" }, text), urlOk ? linkButton("获取模型", () => fetchModels(target, { force: true, auto: true })) : null);
+		}
+		return [inputRow, statusRow];
 	}
-	const syncAutoBox = target => {
-		const slot = autoSlots[target];
-		if (slot) slot.replaceChildren(...buildAutoContent(target));
+	const syncModelBox = target => {
+		const slot = modelSlots[target];
+		if (slot) slot.replaceChildren(...buildModelContent(target));
 	};
-	const autoBox = target => {
-		const box = h("div", { class: "auto-models" }, ...buildAutoContent(target));
-		autoSlots[target] = box;
+	const modelBox = target => {
+		const box = h("div", { class: "auto-models" }, ...buildModelContent(target));
+		modelSlots[target] = box;
 		return box;
 	};
 	const onSourceEdit = target => () => {
-		syncAutoBox(target);
+		syncModelBox(target);
 		scheduleAutoFetch(target, 500, "input");
 	};
 	const onSourceBlur = target => () => flushAutoFetch(target);
@@ -621,6 +660,7 @@ export function client(boot) {
 			name: "Provider",
 			options: [...providerOptions("Provider", []), { value: ADD, label: "+ 添加服务商……" }],
 			after: () => {
+				ui.manualModel.chat = false;
 				renderPage();
 				scheduleAutoFetch("chat", 120, "view");
 			},
@@ -631,7 +671,7 @@ export function client(boot) {
 			},
 		});
 
-	/** 一份自定义服务商的卡片：名称、接口格式、地址、密钥、模型（自动获取），高级选项折叠着，最后是删除 */
+	/** 一份自定义服务商的卡片：名称、地址、密钥、接口格式、统一模型选择器，高级选项折叠着，最后是删除 */
 	const customCard = item => {
 		const id = item.cid;
 		const field = name => fieldName(id, name);
@@ -653,31 +693,21 @@ export function client(boot) {
 		const rows = [
 			picker,
 			textRow({ title: "名称", name: field("Name"), placeholder: "给它起个名字", onedit: rename }),
+			textRow({ title: "接口地址", name: field("URL"), placeholder: info.urlPlaceholder, onedit: onSourceEdit("chat"), onblur: onSourceBlur("chat") }),
+			secretRow("密钥", item, onSourceEdit("chat"), onSourceBlur("chat")),
+			clearKeyRow(item, "model"),
 			selectRow({
 				title: "接口格式",
 				name: field("Format"),
 				options: view.formats.map(entry => ({ value: entry.id, label: entry.label })),
 				fallback: "openai",
 				after: () => {
+					ui.manualModel.chat = false;
 					renderOne("model");
 					scheduleAutoFetch("chat", 120, "input");
 				},
 			}),
-			textRow({ title: "地址", name: field("URL"), placeholder: info.urlPlaceholder, onedit: onSourceEdit("chat"), onblur: onSourceBlur("chat") }),
-			secretRow("密钥", item, onSourceEdit("chat"), onSourceBlur("chat")),
-			clearKeyRow(item, "model"),
-			textRow({
-				title: info.modelTitle,
-				name: field("Model"),
-				placeholder: item.format === "azure" ? "必填" : "留空自动获取或手填",
-				after: item.format === "azure" ? null : linkButton("选择", () => pickModel("chat")),
-				ref: node => (modelInputs.chat = node),
-				onedit: () => {
-					ui.modelList.chat.autoPicked = false;
-					syncAutoBox("chat");
-				},
-			}),
-			item.format === "azure" ? null : autoBox("chat"),
+			modelBox("chat"),
 			h(
 				"div",
 				{
@@ -738,46 +768,33 @@ export function client(boot) {
 		if (item.custom) return customCard(item);
 		const rows = [providerRow()];
 		if (item.missing) {
-			autoSlots.chat = null;
-			modelInputs.chat = null;
+			modelSlots.chat = null;
 			return group("对话模型", rows, "这个服务商已经删除了，请重新选一家。", MODEL_HINT);
 		}
-		if (item.relay) {
-			rows.push(textRow({ title: "地址", name: "RelayURL", placeholder: "https://example.com/v1", onedit: onSourceEdit("chat"), onblur: onSourceBlur("chat") }));
-			rows.push(
-				row(
-					label("接口格式"),
-					segmented(
-						[
-							{ value: "openai", label: "OpenAI" },
-							{ value: "anthropic", label: "Claude" },
-						],
-						val("RelayFormat") || "openai",
-						pick => {
-							edit("RelayFormat", pick);
-							renderOne("model");
-							scheduleAutoFetch("chat", 120, "input");
-						},
-					),
-				),
-			);
-		}
-		rows.push(secretRow("密钥", item, onSourceEdit("chat"), onSourceBlur("chat")), clearKeyRow(item, "model"));
 		rows.push(
-			textRow({
-				title: "模型",
-				name: modelName(item),
-				placeholder: item.model || "留空自动获取或手填",
-				after: linkButton("选择", () => pickModel("chat")),
-				ref: node => (modelInputs.chat = node),
-				onedit: () => {
-					ui.modelList.chat.autoPicked = false;
-					syncAutoBox("chat");
-				},
-			}),
-			autoBox("chat"),
+			textRow({ title: "接口地址", name: "RelayURL", placeholder: "https://example.com/v1", onedit: onSourceEdit("chat"), onblur: onSourceBlur("chat") }),
+			secretRow("密钥", item, onSourceEdit("chat"), onSourceBlur("chat")),
+			clearKeyRow(item, "model"),
+			row(
+				label("接口格式"),
+				segmented(
+					[
+						{ value: "openai", label: "OpenAI" },
+						{ value: "anthropic", label: "Claude" },
+						{ value: "responses", label: "Responses" },
+					],
+					val("RelayFormat") || "openai",
+					pick => {
+						edit("RelayFormat", pick);
+						ui.manualModel.chat = false;
+						renderOne("model");
+						scheduleAutoFetch("chat", 120, "input");
+					},
+				),
+			),
+			modelBox("chat"),
 		);
-		return group("对话模型", rows, item.relay ? "填好地址和密钥后会自动获取网站上的模型，不需要手动填写。\n自己搭的中转不需要密钥时可以留空；只写域名会自动补上 /v1。" : "密钥在服务商的开发者平台创建。\n网页版订阅的登录用不了。", MODEL_HINT);
+		return group("对话模型", rows, "填好接口地址和密钥后会自动获取网站上的模型，无需手填。\n自建免密钥服务可以留空密钥；只写域名会自动补上 /v1。", MODEL_HINT);
 	};
 
 	const testCard = () =>
@@ -800,27 +817,21 @@ export function client(boot) {
 				name: "ImageProvider",
 				options: providerOptions("ImageProvider", [{ value: "", label: "不画图" }]),
 				after: () => {
+					ui.manualModel.image = false;
 					renderPage();
 					scheduleAutoFetch("image", 120, "view");
 				},
 			}),
 		];
 		if (item) {
-			if (item.id !== chat.id) rows.push(secretRow("密钥", item, onSourceEdit("image"), onSourceBlur("image")), clearKeyRow(item, "image"));
-			rows.push(
-				textRow({
-					title: "模型",
-					name: "ImageModel",
-					placeholder: item.image.model || "留空自动获取或手填",
-					after: linkButton("选择", () => pickModel("image")),
-					ref: node => (modelInputs.image = node),
-					onedit: () => {
-						ui.modelList.image.autoPicked = false;
-						syncAutoBox("image");
-					},
-				}),
-				autoBox("image"),
-			);
+			if (item.id !== chat.id) {
+				rows.push(
+					textRow({ title: "接口地址", name: item.relay ? "RelayURL" : fieldName(item.cid, "URL"), placeholder: "https://example.com/v1", onedit: onSourceEdit("image"), onblur: onSourceBlur("image") }),
+					secretRow("密钥", item, onSourceEdit("image"), onSourceBlur("image")),
+					clearKeyRow(item, "image"),
+				);
+			}
+			rows.push(modelBox("image"));
 			rows.push(areaRow({ value: ui.drawText, placeholder: "画什么，不填就画一只小企鹅", rows: 2, oninput: event => (ui.drawText = event.target.value) }));
 			rows.push(actionRow(button({ text: "画一张试试", primary: true, busy: ui.drawBusy, onclick: runDraw })));
 			if (ui.drawBusy) rows.push(wait("正在等待画图，最多 55 秒。"));
@@ -830,11 +841,10 @@ export function client(boot) {
 				rows.push(resultRow({ ok: result.ok, meta, body: result.ok ? "" : result.error, image: result.ok ? "data:" + result.mime + ";base64," + result.b64 : null }));
 			}
 		} else {
-			autoSlots.image = null;
-			modelInputs.image = null;
+			modelSlots.image = null;
 		}
-		const same = item && item.id === chat.id ? "和对话用的是同一把密钥。\n" : "";
-		return group("绘图", rows, item ? same + "对话模型需要支持工具调用，才能自己决定要不要画图。\n图片要小于 9 MB。" : "选一家，就能让 Siri 画图。\n画图和对话用同一家的密钥。");
+		const same = item && item.id === chat.id ? "和对话共用同一个接口地址与密钥。\n" : "";
+		return group("绘图", rows, item ? same + "对话模型需要支持工具调用，才能自己决定要不要画图。\n图片要小于 9 MB。" : "选一家，就能让 Siri 画图。\n默认共用上方接口与密钥。");
 	};
 
 	// ---------- 提示词页 ----------
@@ -938,13 +948,13 @@ export function client(boot) {
 			textRow({ title: "最多等待（秒）", name: "Timeout", placeholder: String(view.limits.timeout.default), numeric: true }),
 			textRow({ title: "回答长度上限", name: "MaxTokens", placeholder: "不限制", numeric: true }),
 			textRow({ title: "请求策略", name: "Policy", placeholder: "自动" }),
-			textRow({ title: "账号名", name: "AccountText", placeholder: "{model} · {balance}" }),
+			textRow({ title: "账号名", name: "AccountText", placeholder: "{model}" }),
 			selectRow({ title: "日志等级", name: "LogLevel", options: levels, fallback: "WARN", after: () => {} }),
 		];
 		return group(
 			"通用",
 			rows,
-			"最多等待：要等模型写完才会显示，范围 " + view.limits.timeout.min + " 到 " + view.limits.timeout.max + "。\n请求策略：连不上时，填你的代理策略组名称。\n账号名：显示在 iOS 设置里千问的账号处。可以用 {provider} 服务商、{model} 模型名、{balance} 余额，用「 · 」隔开；某一段是空的就不显示。",
+			"最多等待：要等模型写完才会显示，范围 " + view.limits.timeout.min + " 到 " + view.limits.timeout.max + "。\n请求策略：连不上时，填你的代理策略组名称。\n账号名：显示在 iOS 设置里千问的账号处。可以用 {provider} 服务商、{model} 模型名，用「 · 」隔开；某一段是空的就不显示。",
 		);
 	};
 
@@ -1023,8 +1033,9 @@ export function client(boot) {
 	const headerKids = () => {
 		const pill = statusPill();
 		const page = PAGES.find(item => item.id === ui.page);
+		const subtitle = view.config.label ? (view.config.model ? view.config.label + SEP + view.config.model : view.config.label) : "还没选好服务商";
 		return [
-			h("div", { class: "brand" }, logo(), h("div", { class: "brand-text" }, h("p", { class: "app-name" }, "Siri 大模型"), h("p", { class: "sub" }, view.config.label ? view.config.label + SEP + view.config.model : "还没选好服务商"))),
+			h("div", { class: "brand" }, logo(), h("div", { class: "brand-text" }, h("p", { class: "app-name" }, "Siri 大模型"), h("p", { class: "sub" }, subtitle))),
 			h("h1", { class: "page-title" }, page.label),
 			h("span", { class: "pill " + pill.tone }, pill.text),
 		];
@@ -1144,7 +1155,6 @@ export function client(boot) {
 		renderAll();
 		syncBar();
 		toast("已保存");
-		refreshBalance();
 	}
 
 	function discard() {
@@ -1171,22 +1181,6 @@ export function client(boot) {
 	async function reloadStatus() {
 		const result = await api("state");
 		if (result.ok && view) applyRuntime(result);
-	}
-
-	async function refreshBalance() {
-		if (!view || !view.status.balanceSupported) return;
-		ui.balanceBusy = true;
-		renderOne("hero");
-		const result = await api("balance");
-		ui.balanceBusy = false;
-		if (result.ok && view) {
-			view.status.balance = result.balance;
-			if (result.accountName) view.status.accountName = result.accountName;
-		}
-		if (view) {
-			renderOne("hero");
-			renderOne("stats");
-		}
 	}
 
 	async function runTest() {
@@ -1296,7 +1290,7 @@ export function client(boot) {
 									edit(name, id);
 									ui.modelList[target].autoPicked = false;
 									closeSheet();
-									renderOne(target === "image" ? "image" : "model");
+									syncModelBox(target);
 								},
 							},
 							id,
@@ -1388,6 +1382,7 @@ export function client(boot) {
 		edit(fieldName(id, "Format"), template.format);
 		if (template.url) edit(fieldName(id, "URL"), template.url);
 		edit("Provider", "custom:" + id);
+		ui.manualModel.chat = false;
 		renderPage();
 	}
 
@@ -1399,6 +1394,8 @@ export function client(boot) {
 		edit("CustomIds", idsOf(val).filter(other => other !== id).join(","));
 		if (val("Provider") === "custom:" + id) edit("Provider", view.providers[0].id);
 		if (val("ImageProvider") === "custom:" + id) edit("ImageProvider", "");
+		ui.manualModel.chat = false;
+		ui.manualModel.image = false;
 		renderPage();
 	}
 
@@ -1415,6 +1412,5 @@ export function client(boot) {
 		view = result;
 		renderAll();
 		syncBar();
-		refreshBalance();
 	})();
 }
