@@ -513,13 +513,17 @@ test("绘图：没选服务商时只有一行；选了默认接口共用地址�
 	assert.equal(panel.value("绘图", "服务商"), "不画图");
 	assert.deepEqual(
 		panel.select("绘图", "服务商").children.map(option => option.textContent),
-		["不画图", "默认接口", "绘图站"],
+		["不画图", "默认接口", "单独接口", "绘图站"],
 	);
 
 	panel.choose(panel.select("绘图", "服务商"), "relay");
 	assert.deepEqual(panel.labels("绘图"), ["服务商", "模型"]);
 	assert.match(panel.section("绘图").querySelector(".foot").textContent, /和对话共用同一个接口地址与密钥/);
 	assert.equal(panel.hasButton("画一张试试"), true);
+
+	panel.choose(panel.select("绘图", "服务商"), "separate");
+	assert.deepEqual(panel.labels("绘图"), ["服务商", "接口地址", "密钥", "模型"]);
+	assert.match(panel.section("绘图").querySelector(".foot").textContent, /使用下方单独配置的接口地址与密钥/);
 
 	panel.choose(panel.select("绘图", "服务商"), "custom:img001");
 	assert.deepEqual(panel.labels("绘图"), ["服务商", "接口地址", "密钥", "模型"]);
@@ -530,6 +534,35 @@ test("绘图：没选服务商时只有一行；选了默认接口共用地址�
 
 	panel.choose(panel.select("绘图", "服务商"), "");
 	assert.deepEqual(panel.labels("绘图"), ["服务商"]);
+	panel.go("概览");
+});
+
+test("绘图单独接口：填好独立的地址和密钥后自动获取网站模型（优先选中画图模型），画一张试试发往独立地址", async t => {
+	const png = fakePng(320, 240, 1024);
+	const chatUp = await startFakeProvider({ chat: () => ({ body: { choices: [{ message: { content: "ok" } }] } }) });
+	const imgUp = await startFakeProvider({
+		other: () => ({ body: { data: [{ id: "claude-sonnet-4-5" }, { id: "flux-pro" }, { id: "gpt-5" }] } }),
+		image: () => ({ body: { data: [{ b64_json: bytesToBase64(png) }] } }),
+	});
+	t.after(async () => {
+		await chatUp.close();
+		await imgUp.close();
+	});
+	const panel = await openPanel({ args: { RelayURL: `${chatUp.url}/v1`, RelayModel: "m1" } });
+	panel.choose(panel.select("绘图", "服务商"), "separate");
+	panel.type(panel.input("绘图", "接口地址"), imgUp.url);
+	panel.type(panel.input("绘图", "密钥"), "sk-separate-img-key");
+	panel.input("绘图", "密钥").dispatch("blur");
+	await panel.settle();
+
+	assert.equal(panel.value("绘图", "模型"), "flux-pro", "自动优先选中看起来像画图的模型");
+	panel.button("画一张试试").click();
+	await panel.settle();
+	const drawReq = imgUp.requests.find(r => r.url.endsWith("/images/generations"));
+	assert.ok(drawReq, "画图请求发往单独的画图地址");
+	assert.equal(drawReq.headers.authorization, "Bearer sk-separate-img-key");
+	assert.equal(drawReq.body.model, "flux-pro");
+	assert.equal(chatUp.requests.length, 0, "不会误发到对话地址");
 });
 
 test("测试绘图：交出草稿和描述，显示图片（data 地址）、格式、尺寸；失败显示红色原因", async t => {

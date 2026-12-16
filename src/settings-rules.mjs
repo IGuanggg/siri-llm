@@ -1,4 +1,4 @@
-import { IMAGE_PROVIDERS, TIMEOUT, normalizeRelayURL } from "./config.mjs";
+import { IMAGE_PROVIDERS, IMAGE_SEPARATE, TIMEOUT, normalizeRelayURL, resolveImageProviderName } from "./config.mjs";
 import { FORMATS, MAX_CUSTOM, TOKEN_FIELDS, VISION_MODES, isCustomId, parseBody, parseCustomName, parseHeaders, parseProviderId } from "./custom.mjs";
 import { FEATURES } from "./features.mjs";
 import { PROVIDERS, resolveProviderName } from "./providers.mjs";
@@ -101,9 +101,16 @@ const RULES = {
 	ImageProvider: raw => {
 		const trimmed = raw.trim();
 		if (!trimmed || trimmed.toLowerCase() === "off") return ok("");
-		const name = resolveProviderName(trimmed);
-		return name && (IMAGE_PROVIDERS.includes(name) || parseProviderId(name)) ? ok(name) : fail("绘图只支持默认接口（relay），或 OpenAI 兼容 / Responses 格式的自定义服务商。");
+		const name = resolveImageProviderName(trimmed);
+		return name && (name === IMAGE_SEPARATE || IMAGE_PROVIDERS.includes(name) || parseProviderId(name)) ? ok(name) : fail("绘图只支持默认接口（relay）、单独接口（separate），或 OpenAI 兼容 / Responses 格式的自定义服务商。");
 	},
+	ImageURL: raw => {
+		const line = singleLine(raw, "画图接口地址", LIMIT.url);
+		if (line.error || !line.value) return line;
+		const url = normalizeRelayURL(line.value);
+		return url && !/\s/.test(url) ? ok(url) : fail("画图接口地址要以 http:// 或 https:// 开头。");
+	},
+	ImageKey: secret("画图的密钥"),
 	// 自定义服务商的编号清单（面板自己维护，没有对应的模块参数）
 	CustomIds: raw => {
 		const ids = raw

@@ -144,14 +144,20 @@ export function client(boot) {
 	const providers = read => [...view.providers, ...idsOf(read).map(id => customItem(id, read))];
 	/** Provider 还指着一份已经删掉的自定义服务商 */
 	const missingItem = raw => ({ id: raw, label: "已删除的服务商", arg: "Missing_", model: "", missing: true, image: null });
+	const IMAGE_SEPARATE_ITEM = { id: "separate", separate: true, label: "单独接口", arg: "Image", model: "", format: "openai", image: { model: "" } };
+	const IMAGE_MODEL_HINT = /dall-e|gpt-image|imagen|nano-banana|gemini-[a-z0-9.-]*-image|stable-diffusion|sdxl|flux|seedream|cogview|recraft|grok-imagine|kolors|midjourney|ideogram|qwen-image/i;
 	const pickProvider = (read, name) => providers(read).find(item => item.id === read(name)) || (read(name).startsWith("custom:") ? missingItem(read(name)) : null);
 	const provider = () => pickProvider(val, "Provider") || view.providers[0];
 	const savedProvider = () => pickProvider(saved, "Provider") || view.providers[0];
-	const imageProvider = () => providers(val).find(item => item.id === val("ImageProvider")) || null;
+	const imageProvider = () => {
+		const id = val("ImageProvider");
+		if (id === "separate") return IMAGE_SEPARATE_ITEM;
+		return providers(val).find(item => item.id === id) || null;
+	};
 	const keyName = item => item.arg + "Key";
 	const modelName = item => item.arg + "Model";
-	/** 密钥可以不填：自己搭的中转、自定义服务商 */
-	const keyOptional = item => item.relay || item.custom;
+	/** 密钥可以不填：自己搭的中转、单独画图接口、自定义服务商 */
+	const keyOptional = item => item.relay || item.custom || item.separate;
 	const seconds = ms => (ms / 1000).toFixed(1) + " 秒";
 	/** 这一项接管现在是不是打开（含还没保存的修改） */
 	const featureOn = item => val(item.arg) !== "0";
@@ -442,7 +448,7 @@ export function client(boot) {
 
 	const modelTargetItem = target => (target === "image" ? imageProvider() : provider());
 	const modelTargetField = target => (target === "image" ? "ImageModel" : modelName(provider()));
-	const providerUrl = item => (item?.relay ? val("RelayURL").trim() : item?.custom ? val(fieldName(item.cid, "URL")).trim() : "");
+	const providerUrl = item => (item?.relay ? val("RelayURL").trim() : item?.separate ? val("ImageURL").trim() : item?.custom ? val(fieldName(item.cid, "URL")).trim() : "");
 	const providerHasKey = item => {
 		if (!item || item.missing) return false;
 		const name = keyName(item);
@@ -465,7 +471,7 @@ export function client(boot) {
 		const item = modelTargetItem(target);
 		if (!item || item.missing || item.format === "azure") return false;
 		if (!isValidBaseUrl(providerUrl(item))) return false;
-		if (reason === "view") return providerHasKey(item) || (item.relay && !val(modelTargetField(target)));
+		if (reason === "view") return providerHasKey(item) || ((item.relay || item.separate) && !val(modelTargetField(target)));
 		return true;
 	};
 	const cancelAutoFetch = target => {
@@ -530,7 +536,7 @@ export function client(boot) {
 		let autoPicked = false;
 		if (auto) {
 			const mName = modelTargetField(target);
-			const first = found[0] || hidden[0] || "";
+			const first = (target === "image" ? found.find(id => IMAGE_MODEL_HINT.test(id)) : "") || found[0] || hidden[0] || "";
 			if (mName && !val(mName) && first) {
 				edit(mName, first);
 				autoPicked = true;
@@ -642,13 +648,20 @@ export function client(boot) {
 	const onSourceEdit = target => () => {
 		syncModelBox(target);
 		scheduleAutoFetch(target, 500, "input");
+		if (target === "chat" && imageProvider()?.id === provider().id) {
+			syncModelBox("image");
+			scheduleAutoFetch("image", 500, "input");
+		}
 	};
-	const onSourceBlur = target => () => flushAutoFetch(target);
+	const onSourceBlur = target => () => {
+		flushAutoFetch(target);
+		if (target === "chat" && imageProvider()?.id === provider().id) flushAutoFetch("image");
+	};
 
-	/** 下拉框里要有的选项：内置的和自定义的；当前值指着一份已经删掉的自定义服务商时，补一项「已删除」，免得显示成一串编号 */
+	/** 对话下拉框里要有的选项：内置的和自定义的；当前值指着一份已经删掉的自定义服务商时，补一项「已删除」，免得显示成一串编号 */
 	const providerOptions = (name, first) => {
 		const raw = val(name);
-		const options = [...first, ...providers(val).filter(entry => name !== "ImageProvider" || entry.image).map(entry => ({ value: entry.id, label: entry.label }))];
+		const options = [...first, ...providers(val).map(entry => ({ value: entry.id, label: entry.label }))];
 		if (raw.startsWith("custom:") && !options.some(option => option.value === raw)) options.push({ value: raw, label: "（已删除，请重选）" });
 		return options;
 	};
@@ -808,6 +821,19 @@ export function client(boot) {
 			foot("会带上 Siri 对话的系统提示词。"),
 		);
 
+	const imageOptions = () => {
+		const raw = val("ImageProvider");
+		const list = [
+			{ value: "", label: "不画图" },
+			...providers(val)
+				.filter(entry => entry.image)
+				.map(entry => ({ value: entry.id, label: entry.label })),
+		];
+		list.splice(Math.min(2, list.length), 0, { value: "separate", label: "单独接口" });
+		if (raw.startsWith("custom:") && !list.some(option => option.value === raw)) list.push({ value: raw, label: "（已删除，请重选）" });
+		return list;
+	};
+
 	const imageCard = () => {
 		const item = imageProvider();
 		const chat = provider();
@@ -815,7 +841,7 @@ export function client(boot) {
 			selectRow({
 				title: "服务商",
 				name: "ImageProvider",
-				options: providerOptions("ImageProvider", [{ value: "", label: "不画图" }]),
+				options: imageOptions(),
 				after: () => {
 					ui.manualModel.image = false;
 					renderPage();
@@ -825,8 +851,9 @@ export function client(boot) {
 		];
 		if (item) {
 			if (item.id !== chat.id) {
+				const urlField = item.relay ? "RelayURL" : item.separate ? "ImageURL" : fieldName(item.cid, "URL");
 				rows.push(
-					textRow({ title: "接口地址", name: item.relay ? "RelayURL" : fieldName(item.cid, "URL"), placeholder: "https://example.com/v1", onedit: onSourceEdit("image"), onblur: onSourceBlur("image") }),
+					textRow({ title: "接口地址", name: urlField, placeholder: "https://example.com/v1", onedit: onSourceEdit("image"), onblur: onSourceBlur("image") }),
 					secretRow("密钥", item, onSourceEdit("image"), onSourceBlur("image")),
 					clearKeyRow(item, "image"),
 				);
@@ -843,8 +870,14 @@ export function client(boot) {
 		} else {
 			modelSlots.image = null;
 		}
-		const same = item && item.id === chat.id ? "和对话共用同一个接口地址与密钥。\n" : "";
-		return group("绘图", rows, item ? same + "对话模型需要支持工具调用，才能自己决定要不要画图。\n图片要小于 9 MB。" : "选一家，就能让 Siri 画图。\n默认共用上方接口与密钥。");
+		const modeNote = !item
+			? ""
+			: item.id === chat.id
+				? "和对话共用同一个接口地址与密钥。\n"
+				: item.separate
+					? "使用下方单独配置的接口地址与密钥，与对话独立；只写域名会自动补上 /v1。\n"
+					: "";
+		return group("绘图", rows, item ? modeNote + "对话模型需要支持工具调用，才能自己决定要不要画图。\n图片要小于 9 MB。" : "可与对话共用接口，也可选择「单独接口」填写独立的画图地址与密钥。");
 	};
 
 	// ---------- 提示词页 ----------

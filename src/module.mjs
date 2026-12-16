@@ -179,7 +179,8 @@ export function renderStash({ version, date, scriptBase = "" }) {
 	const providers = [...HOOKS.map(({ name }) => name), "panel"].flatMap(name => [`  SiriLLM.${name}:`, `    url: ${at(name)}`, "    interval: 86400"]);
 	return [
 		`name: ${yamlText(NAME)}`,
-		`desc: ${yamlText(`${WHAT}${MODELS}在覆写参数里填好 Base URL 和密钥后可自动获取模型，也可点首页磁贴或前往 iOS 设置 > 千问 > 反馈与申诉 打开设置面板点选模型。`)}`,
+		`desc: ${yamlText(`${WHAT}${MODELS}在覆写参数里填好 Base URL 和密钥后可自动获取模型，也可点首页磁贴、覆写页入口或前往 iOS 设置 > 千问 > 反馈与申诉 打开设置面板点选模型。`)}`,
+		`openUrl: ${yamlText(ENTRY_URL)}`,
 		`author: ${yamlText(AUTHOR)}`,
 		`homepage: ${yamlText(HOMEPAGE)}`,
 		...(icon ? [`icon: ${yamlText(icon)}`] : []),

@@ -150,7 +150,8 @@ test("Provider / ImageProvider 认 custom:<编号>（规范成小写）；不认
 	assert.deepEqual(check("Provider", "custom:"), { error: "不认识的服务商：custom:" });
 	assert.deepEqual(check("ImageProvider", "custom:ab12cd"), { value: "custom:ab12cd" });
 	assert.deepEqual(check("ImageProvider", "relay"), { value: "relay" });
-	assert.match(check("ImageProvider", "deepseek").error, /绘图只支持默认接口（relay），或 OpenAI 兼容 \/ Responses 格式的自定义服务商/);
+	assert.deepEqual(check("ImageProvider", "separate"), { value: "separate" });
+	assert.match(check("ImageProvider", "deepseek").error, /绘图只支持默认接口（relay）、单独接口（separate），或 OpenAI 兼容 \/ Responses 格式的自定义服务商/);
 	assert.deepEqual(check(C("Nope"), "x"), { error: `不认识的设置项：${C("Nope")}` });
 	assert.deepEqual(check("Custom_AB12CD_Name", "x"), { error: "不认识的设置项：Custom_AB12CD_Name" });
 	assert.equal(isSettingName("Provider"), true);

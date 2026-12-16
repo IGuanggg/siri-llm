@@ -145,6 +145,7 @@ test("Stash：顶层键的顺序、单引号字符串、日期只取年月日、
 		assert.match(all.find(line => line.startsWith(`${key}: `)), /^[a-z]+: '(?:[^']|'')*'$/, key);
 	}
 	assert.ok(all.includes(`icon: '${ICON}'`));
+	assert.ok(all.includes(`openUrl: 'https://${OAUTH_HOST}${ENTRY_PATH}'`));
 	assert.ok(all.includes("date: '2026-11-05'"));
 	assert.ok(all.includes("version: '1.2.3'"));
 	assert.ok(all.includes("name: 'Siri 大模型'"));

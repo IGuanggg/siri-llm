@@ -135,6 +135,14 @@ test("画图配置：留空或 off 就是不画；用默认接口画图时地址
 	assert.deepEqual([ok.ok, ok.provider, ok.label, ok.baseURL, ok.key, ok.model], [true, "relay", "默认接口", "https://img.example.com/v1", "", "flux"]);
 	assert.match(resolveConfig({ ...chat, ImageProvider: "relay" }).image.error, /ImageModel/);
 	assert.match(resolveImageConfig({ ImageProvider: "relay", ImageModel: "flux" }).error, /RelayURL/);
+
+	// 单独画图接口：地址和密钥独立于对话，密钥可留空，支持中文别名
+	const sep = resolveConfig({ ...chat, ImageProvider: "separate", ImageURL: "https://draw.example.com", ImageKey: "Bearer sk-draw", ImageModel: "gpt-image-1" }).image;
+	assert.deepEqual([sep.ok, sep.provider, sep.label, sep.baseURL, sep.key, sep.model], [true, "separate", "单独接口", "https://draw.example.com/v1", "sk-draw", "gpt-image-1"]);
+	const sepNoKey = resolveConfig({ ...chat, ImageProvider: "单独", ImageURL: "http://127.0.0.1:8080/v1", ImageModel: "sdxl" }).image;
+	assert.deepEqual([sepNoKey.ok, sepNoKey.provider, sepNoKey.key, sepNoKey.baseURL], [true, "separate", "", "http://127.0.0.1:8080/v1"]);
+	assert.match(resolveConfig({ ...chat, ImageProvider: "separate", ImageModel: "flux" }).image.error, /ImageURL/);
+	assert.match(resolveConfig({ ...chat, ImageProvider: "separate", ImageURL: "https://draw.example.com" }).image.error, /ImageModel/);
 });
 
 test("画图配置：Imagen 已从 Gemini API 下线，指向 Google 地址时直说该换什么；别的地址不拦", () => {

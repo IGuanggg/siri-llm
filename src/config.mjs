@@ -85,14 +85,50 @@ export function parseArgument(raw) {
 	return result;
 }
 
-/** 能画图的内置服务商名称（自定义服务商另算：OpenAI 兼容和 Responses 格式的都能画图） */
+/** 能画图的内置服务商名称（另支持 separate 单独接口，以及 OpenAI 兼容 / Responses 格式的自定义服务商） */
 export const IMAGE_PROVIDERS = Object.keys(PROVIDERS).filter(name => PROVIDERS[name].image);
+
+/** 单独画图接口的取值（使用 ImageURL + ImageKey，与对话独立） */
+export const IMAGE_SEPARATE = "separate";
+const IMAGE_SEPARATE_ALIASES = new Set(["separate", "standalone", "independent", "dedicated", "单独", "独立", "单独接口", "独立接口"]);
+
+/**
+ * 规范化画图服务商名称：默认接口（relay）、单独接口（separate）、或自定义服务商（custom:<编号>）。
+ * @param {string} value 用户填写的值，不区分大小写
+ * @returns {string|null} 规范化后的名称；不认识时返回 null
+ */
+export function resolveImageProviderName(value) {
+	const name = String(value ?? "")
+		.trim()
+		.toLowerCase();
+	if (!name) return null;
+	if (IMAGE_SEPARATE_ALIASES.has(name)) return IMAGE_SEPARATE;
+	return resolveProviderName(name);
+}
 
 /** Imagen 已从 Gemini API 下线，发过去只会 404；Google 的地址配了 imagen 模型时，直接说明该换什么 */
 const imagenGone = (baseURL, model) => (isGeminiURL(baseURL) && /^(?:models\/)?imagen/i.test(model) ? "Imagen 系列已经从 Gemini API 下线，请把绘图模型（ImageModel）改成 gemini-nano-banana-3。" : "");
 
 /**
- * 整理画图配置。画图和对话共用同一家的密钥，所以只需要再选「谁来画」和模型名。
+ * 单独的画图接口：使用 ImageURL、ImageKey（可留空）和 ImageModel，不和对话共用。
+ * @param {Record<string, string>} args 参数
+ * @returns {{ok:true,provider:string,label:string,baseURL:string,key:string,model:string,extra:object}|{ok:false,error:string,label:string}} 画图配置
+ */
+function resolveSeparateImage(args) {
+	const label = "单独接口";
+	const failed = error => ({ ok: false, error, label });
+	const baseURL = normalizeRelayURL(args.ImageURL ?? "");
+	if (!baseURL) return failed("画图用的单独接口地址（ImageURL）没填，或不是以 http:// 或 https:// 开头。");
+	const model = (args.ImageModel ?? "").trim();
+	if (!model) return failed("画图的模型名称（ImageModel）没填。");
+	const gone = imagenGone(baseURL, model);
+	if (gone) return failed(gone);
+	const key = (args.ImageKey ?? "").replace(/^Bearer\s+/i, "");
+	return { ok: true, provider: IMAGE_SEPARATE, label, baseURL, key, model, extra: {} };
+}
+
+/**
+ * 整理画图配置。可以和对话/自定义服务商共用接口与密钥，也可以选 separate 用单独的 ImageURL + ImageKey。
  * @param {Record<string, string>} args 参数
  * @returns {null|{ok:true,provider:string,label:string,baseURL:string,key:string,model:string,extra:object,userAgent?:string,headers?:object}|{ok:false,error:string}} null 表示没开画图
  */
@@ -100,11 +136,12 @@ function resolveImage(args) {
 	const text = key => args[key] ?? "";
 	const raw = text("ImageProvider");
 	if (!raw || raw.toLowerCase() === "off") return null;
-	const name = resolveProviderName(raw);
+	const name = resolveImageProviderName(raw);
+	if (name === IMAGE_SEPARATE) return resolveSeparateImage(args);
 	const customId = name && parseProviderId(name);
 	if (customId) return resolveCustomImage(args, customId);
 	const preset = name && PROVIDERS[name];
-	if (!preset?.image) return { ok: false, error: `ImageProvider 填得不对（${raw}）。可以填：off（关闭）、${IMAGE_PROVIDERS.join("、")}，或在设置面板选自定义服务商。` };
+	if (!preset?.image) return { ok: false, error: `ImageProvider 填得不对（${raw}）。可以填：off（关闭）、${[...IMAGE_PROVIDERS, IMAGE_SEPARATE].join("、")}，或在设置面板选自定义服务商。` };
 
 	const model = text("ImageModel") || preset.image.model;
 	const key = text(`${preset.arg}Key`).replace(/^Bearer\s+/i, "");

@@ -75,8 +75,11 @@ test("arguments：select 的选项——值是字符串且不重复，和参数�
 	]);
 	assert.deepEqual(declared.ImageProvider.options, [
 		{ value: "off", label: "关闭（不画图）" },
-		{ value: "relay", label: "启用（使用上方接口与密钥）" },
+		{ value: "relay", label: "和对话共用接口与密钥" },
+		{ value: "separate", label: "使用下方单独的画图接口与密钥" },
 	]);
+	assert.equal(declared.ImageURL.type, "input");
+	assert.equal(declared.ImageKey.type, "input");
 	assert.equal(declared.LogLevel.options.find(option => option.value === "WARN").label, "警告及以上");
 	assert.equal(declared.LogLevel.options.find(option => option.value === "OFF").value, "OFF", "OFF 加了引号，不会被当成布尔");
 	for (const removed of ["Provider", "GrokKey", "ClaudeKey", "OpenAIKey", "GeminiKey", "DeepSeekKey"]) {

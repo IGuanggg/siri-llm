@@ -62,15 +62,23 @@ test("接口格式：claude 归一成 anthropic，支持 responses；乱填拒�
 	assert.match(check("RelayFormat", "gemini").error, /只能选 OpenAI 兼容、Claude 格式或 OpenAI Responses/);
 });
 
-test("绘图服务商：支持 relay / 自定义编号，空值和 off 都表示不画图", () => {
+test("绘图服务商、单独地址与密钥：支持 relay / separate / 自定义编号，空值和 off 都表示不画图", () => {
 	assert.deepEqual(check("ImageProvider", "relay"), { value: "relay" });
 	assert.deepEqual(check("ImageProvider", "默认接口"), { value: "relay" });
+	assert.deepEqual(check("ImageProvider", "separate"), { value: "separate" });
+	assert.deepEqual(check("ImageProvider", "单独接口"), { value: "separate" });
 	assert.deepEqual(check("ImageProvider", "custom:ab12cd"), { value: "custom:ab12cd" });
 	assert.deepEqual(check("ImageProvider", ""), { value: "" });
 	assert.deepEqual(check("ImageProvider", "off"), { value: "" });
 	assert.deepEqual(check("ImageProvider", "OFF"), { value: "" });
-	assert.match(check("ImageProvider", "claude").error, /绘图只支持默认接口（relay），或 OpenAI 兼容 \/ Responses 格式的自定义服务商/);
+	assert.match(check("ImageProvider", "claude").error, /绘图只支持默认接口（relay）、单独接口（separate），或 OpenAI 兼容 \/ Responses 格式的自定义服务商/);
 	assert.match(check("ImageProvider", "deepseek").error, /绘图只支持/);
+
+	assert.deepEqual(check("ImageURL", " https://draw.example.com "), { value: "https://draw.example.com/v1" });
+	assert.deepEqual(check("ImageURL", ""), { value: "" });
+	assert.match(check("ImageURL", "draw.example.com").error, /画图接口地址要以 http:\/\/ 或 https:\/\/ 开头/);
+	assert.deepEqual(check("ImageKey", "Bearer sk-draw-123"), { value: "sk-draw-123" });
+	assert.match(check("ImageKey", "sk 空格").error, /画图的密钥里有空格或中文/);
 });
 
 test("系统提示词：保留引号、换行和中文，统一换行符，去掉首尾空白和控制字符；太长拒绝", () => {

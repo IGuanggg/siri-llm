@@ -309,6 +309,21 @@ test("models：给绘图列模型时用绘图服务商的地址和密钥（OpenA
 
 	assert.deepEqual(await api("models", { target: "image" }), { ok: false, error: "还没有选绘图的服务商。" });
 	assert.deepEqual(await api("models", { target: "image", values: { ImageProvider: "relay" } }), { ok: false, error: "画图用的接口地址没填，或不是以 http:// 或 https:// 开头。" });
+
+	// 单独画图接口：走 ImageURL + ImageKey，不暴露 ImageKey 明文
+	const sep = await api("models", { target: "image", values: { ImageProvider: "separate", ImageURL: up.url, ImageKey: "sk-separate-1234567890" } });
+	assert.deepEqual(sep.models, ["img-1", "img-2"]);
+	assert.equal(up.requests.at(-1).headers.authorization, "Bearer sk-separate-1234567890");
+	assert.deepEqual(await api("models", { target: "image", values: { ImageProvider: "separate" } }), { ok: false, error: "画图用的单独接口地址没填，或不是以 http:// 或 https:// 开头。" });
+
+	fresh({ RelayURL: "https://chat.example.com/v1", RelayModel: "m", ImageProvider: "separate", ImageURL: "https://draw.example.com/v1", ImageKey: "sk-separate-1234567890", ImageModel: "img-1" });
+	const state = await api("state");
+	assert.equal(state.values.ImageProvider, "separate");
+	assert.equal(state.values.ImageURL, "https://draw.example.com/v1");
+	assert.ok(!("ImageKey" in state.values), "单独画图密钥不能出现在普通设置值里");
+	assert.deepEqual(state.secrets.ImageKey, { hint: "sk-s…7890" });
+	assert.ok(!JSON.stringify(state).includes("1234567890"), "单独画图密钥不会出现在响应里");
+	assert.deepEqual(state.config.image, { ok: true, label: "单独接口", model: "img-1" });
 });
 
 test("models：上游报错时返回原因；策略来自草稿", async t => {
